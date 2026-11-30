@@ -9,7 +9,7 @@
     },
     "devDependencies": {
         "esbuild": "^0.28.2",
-        "playwright": "^1.63.0"
+        "playwright": "^1.65.1"
     },
     "dependencies": {
         "driver.js": "^1.14.0"
