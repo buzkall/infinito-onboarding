@@ -3,6 +3,7 @@
 namespace Arzcode\InfinitoOnboarding\Commands;
 
 use Arzcode\InfinitoOnboarding\InfinitoOnboardingServiceProvider;
+use Arzcode\InfinitoOnboarding\Support\OnboardingDatabase;
 use Arzcode\InfinitoOnboarding\Support\PanelProviderPatcher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -90,6 +91,8 @@ class UninstallCommand extends Command
 
     protected function dropTables(): void
     {
+        $schema = Schema::connection(OnboardingDatabase::connectionName());
+
         // Children first: they reference the tours table.
         $tables = array_filter(
             [
@@ -98,7 +101,7 @@ class UninstallCommand extends Command
                 config()->string('infinito-onboarding.table_names.tour_steps', 'onboarding_tour_steps'),
                 config()->string('infinito-onboarding.table_names.tours', 'onboarding_tours'),
             ],
-            fn (string $table): bool => Schema::hasTable($table),
+            $schema->hasTable(...),
         );
 
         if ($tables === []) {
@@ -114,7 +117,7 @@ class UninstallCommand extends Command
         }
 
         foreach ($tables as $table) {
-            Schema::dropIfExists($table);
+            $schema->dropIfExists($table);
             note("Dropped {$table}.");
         }
 

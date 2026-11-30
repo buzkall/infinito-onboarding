@@ -217,6 +217,7 @@ export function createTourRunner(config = {}) {
         previous: 'Back',
         done: 'Done',
         progress: '{{current}} of {{total}}',
+        close: 'Close',
         ...(config.labels ?? {}),
     }
     const options = config.options ?? {}
@@ -262,6 +263,25 @@ export function createTourRunner(config = {}) {
         if (!instance?.isActive()) return
 
         window.requestAnimationFrame(() => instance?.refresh())
+    }
+
+    // Driver.js places the popover while its smooth scroll is still running.
+    // A sticky or fixed target (a topbar link) does not move with the page,
+    // so the popover lands far away from it. Place it again once the scroll
+    // settles; the timeout covers browsers without `scrollend`.
+    const refreshAfterScroll = () => {
+        let settled = false
+
+        const settle = () => {
+            if (settled) return
+
+            settled = true
+            window.removeEventListener('scrollend', settle)
+            refresh()
+        }
+
+        window.addEventListener('scrollend', settle, { once: true })
+        window.setTimeout(settle, 450)
     }
 
     const end = (outcome) => {
@@ -467,6 +487,8 @@ export function createTourRunner(config = {}) {
             prevBtnText: labels.previous,
             doneBtnText: labels.done,
             popoverClass: 'io-popover',
+            // Driver.js hard-codes an English aria-label on its close button.
+            onPopoverRender: (popover) => popover.closeButton.setAttribute('aria-label', labels.close),
             stagePadding: 6,
             stageRadius: 8,
             allowClose: true,
@@ -488,6 +510,7 @@ export function createTourRunner(config = {}) {
 
                 report('step', { step_id: payload?.id ?? null, index: opts?.index ?? null })
             },
+            onHighlighted: () => refreshAfterScroll(),
             // Driver.js hands control to us for every exit path. We destroy
             // and finish ourselves instead of relying on onDestroyed, which
             // Driver.js skips when the exit happens mid-animation.
@@ -575,7 +598,7 @@ export function infinitoOnboardingTour(config = {}) {
  */
 export function infinitoOnboardingHints(config = {}) {
     const tour = config.tour ?? null
-    const labels = { got_it: 'Got it', open_hint: 'Open hint: :title', ...(config.labels ?? {}) }
+    const labels = { got_it: 'Got it', open_hint: 'Open hint: :title', close: 'Close', ...(config.labels ?? {}) }
     const dismissed = new Set((Array.isArray(config.dismissed) ? config.dismissed : []).map(Number))
 
     let beacons = []
@@ -683,6 +706,8 @@ export function infinitoOnboardingHints(config = {}) {
             showButtons: [],
             onDestroyStarted: () => closePopover(),
             onPopoverRender: (popover) => {
+                popover.closeButton.setAttribute('aria-label', labels.close)
+
                 const button = document.createElement('button')
                 button.type = 'button'
                 // Not a driver-popover-*-btn class: Driver.js captures clicks on

@@ -101,8 +101,8 @@ export function describeComponent(element) {
         return { kind: 'action', label, example: `Action::make('${slug(label) || 'action'}')->tourTarget('${slug(label) || 'action'}')` }
     }
 
-    if (element.closest('.fi-sidebar-item, .fi-sidebar-nav')) {
-        const label = element.closest('.fi-sidebar-item')?.textContent?.trim()
+    if (element.closest('.fi-sidebar-item, .fi-sidebar-nav, .fi-topbar-item')) {
+        const label = element.closest('.fi-sidebar-item, .fi-topbar-item')?.textContent?.trim()
 
         return { kind: 'navigation item', label, example: `NavigationItem::make('${label || 'Orders'}')->tourTarget('${slug(label) || 'nav'}')` }
     }
@@ -118,6 +118,8 @@ export function describeComponent(element) {
 
 const slug = (text) =>
     String(text ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
@@ -293,10 +295,30 @@ export function captureTarget(element) {
         }
     }
 
+    // An identity repeated elsewhere on the page (the same link in the topbar
+    // and the mobile sidebar) is still unique inside its identified ancestor,
+    // and unlike a positional path it survives items being added or hidden.
+    const ownIdentities = identitiesOf(element)
+
     for (let anchor = element.parentElement; anchor && isUseful(anchor); anchor = anchor.parentElement) {
         const identity = uniqueIdentity(anchor)
 
         if (identity) {
+            const scoped = ownIdentities
+                .map((own) => `${identity.selector} ${own.selector}`)
+                .find((selector) => countMatches(selector) === 1)
+
+            if (scoped) {
+                return withScore({
+                    target_type: 'css',
+                    target: scoped,
+                    selector: scoped,
+                    score: 'amber',
+                    strategy: `inside-${identity.strategy}`,
+                    hint: tourTargetHint,
+                })
+            }
+
             const { selector, depth } = anchoredPath(identity.selector, anchor, element)
             const isClose = depth <= MAX_ANCHOR_DEPTH
 
@@ -336,6 +358,22 @@ const toParagraphs = (text) => {
         .join('')
 }
 
+/**
+ * Inverse of toParagraphs() for the editor, so a saved step reopens as the
+ * plain text that was typed. Any other markup is left as it is.
+ */
+export const fromParagraphs = (html) => {
+    const trimmed = String(html ?? '').trim()
+
+    if (!/^(<p>(?:[^<]|<br>)*<\/p>)+$/.test(trimmed)) return trimmed
+
+    return trimmed
+        .slice(3, -4)
+        .split('</p><p>')
+        .map((paragraph) => paragraph.replace(/<br>/g, '\n'))
+        .join('\n\n')
+}
+
 const emptyDraft = () => ({
     id: null,
     before: [],
@@ -357,6 +395,8 @@ export function infinitoOnboardingRecorder(config = {}) {
     let clickHandler = null
     let keyHandler = null
     let scrollHandler = null
+    let unloadHandler = null
+    let navigateHandler = null
     let hoveredElement = null
     // The element under the pointer; hoveredElement may be one of its ancestors after ArrowUp.
     let pointerElement = null
@@ -377,6 +417,7 @@ export function infinitoOnboardingRecorder(config = {}) {
         status: null,
         dirty: false,
         previewing: false,
+        leaving: false,
 
         init() {
             keyHandler = (event) => {
@@ -410,6 +451,35 @@ export function infinitoOnboardingRecorder(config = {}) {
 
             window.addEventListener('keydown', keyHandler)
 
+            // Leaving the page (a nav link, a reload) would silently drop unsaved steps.
+            unloadHandler = (event) => {
+                // exit() already confirmed: skip this one unload only, so a
+                // navigation that never unloads the page keeps the guard alive.
+                if (this.leaving) {
+                    this.leaving = false
+
+                    return
+                }
+
+                if (!this.dirty) return
+
+                event.preventDefault()
+                event.returnValue = ''
+            }
+
+            window.addEventListener('beforeunload', unloadHandler)
+
+            // SPA panels (wire:navigate) swap pages without a beforeunload.
+            navigateHandler = (event) => {
+                if (!this.dirty) return
+
+                if (!window.confirm(this.labels.confirm_exit ?? 'You have unsaved steps. Leave record mode anyway?')) {
+                    event.preventDefault()
+                }
+            }
+
+            document.addEventListener('livewire:navigate', navigateHandler)
+
             this.$watch('dirty', () => {
                 if (this.dirty) this.status = null
             })
@@ -418,6 +488,8 @@ export function infinitoOnboardingRecorder(config = {}) {
         destroy() {
             this.stopPicking()
             window.removeEventListener('keydown', keyHandler)
+            window.removeEventListener('beforeunload', unloadHandler)
+            document.removeEventListener('livewire:navigate', navigateHandler)
         },
 
         /*
@@ -479,6 +551,14 @@ export function infinitoOnboardingRecorder(config = {}) {
             }
 
             if (element === pointerElement) {
+                return
+            }
+
+            // Keep an ancestor chosen with ArrowUp while the pointer moves
+            // around inside it; otherwise reaching the click loses it.
+            if (hoveredElement && hoveredElement !== pointerElement && hoveredElement.contains(element)) {
+                pointerElement = element
+
                 return
             }
 
@@ -647,7 +727,7 @@ export function infinitoOnboardingRecorder(config = {}) {
 
             if (!step) return
 
-            this.draft = { ...emptyDraft(), ...step, body: step.body ?? '', before: (step.before ?? []).map((action) => ({ ...action })), advance_on_click: Boolean(step.advance_on_click) }
+            this.draft = { ...emptyDraft(), ...step, body: fromParagraphs(step.body), before: (step.before ?? []).map((action) => ({ ...action })), advance_on_click: Boolean(step.advance_on_click) }
             this.editingIndex = index
             this.editorOpen = true
             this.$nextTick(() => this.$refs.title?.focus())
@@ -771,6 +851,7 @@ export function infinitoOnboardingRecorder(config = {}) {
             this.stopPicking()
 
             if (this.exitUrl) {
+                this.leaving = true
                 window.location.assign(this.exitUrl)
             }
         },

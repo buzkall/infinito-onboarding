@@ -1,11 +1,14 @@
 <?php
 
+use Arzcode\InfinitoOnboarding\Enums\TourMode;
 use Arzcode\InfinitoOnboarding\InfinitoOnboardingPlugin;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourCompletion;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
 use Arzcode\InfinitoOnboarding\Tests\Fixtures\User;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -33,8 +36,19 @@ it('renders nothing at all when no tour resolves', function (): void {
         ->assertDontSee('infinitoOnboardingTour', escape: false);
 });
 
-it('renders nothing for a tour the user already completed', function (): void {
+it('does not start a tour the user already completed, but keeps it replayable', function (): void {
     $tour = Tour::factory()->create();
+    TourCompletion::factory()->for($tour)->create(['user_id' => $this->user->id, 'seen_version' => '1']);
+
+    $this->actingAs($this->user)
+        ->get('/admin')
+        ->assertOk()
+        ->assertSee('data-tour-overlay', escape: false)
+        ->assertDontSee('data-tour-key', escape: false);
+});
+
+it('renders nothing when the page has no tour to show or replay', function (): void {
+    $tour = Tour::factory()->create(['mode' => TourMode::Changelog]);
     TourCompletion::factory()->for($tour)->create(['user_id' => $this->user->id, 'seen_version' => '1']);
 
     $this->actingAs($this->user)
@@ -97,3 +111,25 @@ it('reports authorisation through the plugin', function (): void {
     expect(InfinitoOnboardingPlugin::get()->isAuthorized($this->user))->toBeTrue()
         ->and(InfinitoOnboardingPlugin::get()->isAuthorized())->toBeFalse();
 });
+
+it('loads steps only for the tour it shows, and resolves once per page', function (bool $seen, int $stepQueries): void {
+    $tour = Tour::factory()->create();
+    TourStep::factory()->for($tour)->create();
+
+    if ($seen) {
+        TourCompletion::factory()->for($tour)->create(['user_id' => $this->user->id, 'seen_version' => '1']);
+    }
+
+    $queries = collect();
+    DB::listen(fn (QueryExecuted $query) => $queries->push($query->sql));
+
+    $this->actingAs($this->user)->get('/admin')->assertOk();
+
+    $count = fn (string $table): int => $queries->filter(fn (string $sql): bool => str_contains($sql, "from \"{$table}\""))->count();
+
+    expect($count('onboarding_tour_steps'))->toBe($stepQueries)
+        ->and($queries->filter(fn (string $sql): bool => str_contains($sql, 'from "onboarding_tours" where "is_active"'))->count())->toBe(1);
+})->with([
+    'due' => [false, 1],
+    'seen' => [true, 0],
+]);

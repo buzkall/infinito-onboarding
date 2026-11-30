@@ -17,6 +17,9 @@ const state = async (page) => page.evaluate(() => ({
   try {
     await page.waitForSelector('.driver-popover.io-popover', { timeout: 8000 })
     console.log('1', JSON.stringify(await state(page)))
+    const closeLabel = await page.getAttribute('.driver-popover-close-btn', 'aria-label')
+    console.log('close label', closeLabel)
+    if (closeLabel !== 'Tancar') throw new Error(`close button aria-label is ${closeLabel}, expected the translated label`)
     await page.click('.driver-popover-next-btn')
     await page.waitForTimeout(700)
     console.log('2', JSON.stringify(await state(page)))

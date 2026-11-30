@@ -17,6 +17,7 @@
   </script>
   <div x-data="infinitoOnboardingTour({
       tour: { key: 'demo' },
+      labels: { close: 'Tancar' },
       steps: [
         { target_type: 'data_tour', target: 'export', title: 'Export step', body: '<p>Body</p>', placement: 'bottom' },
         { target_type: 'css', target: '#late-target', title: 'Late step', body: 'Appears later', placement: 'auto' },

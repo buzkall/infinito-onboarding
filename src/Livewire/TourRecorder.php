@@ -8,11 +8,11 @@ use Arzcode\InfinitoOnboarding\InfinitoOnboardingPlugin;
 use Arzcode\InfinitoOnboarding\InfinitoOnboardingServiceProvider;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
+use Arzcode\InfinitoOnboarding\Support\OnboardingDatabase;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -41,7 +41,7 @@ class TourRecorder extends Component
 
     public function getTour(): Tour
     {
-        return Tour::query()->with('steps')->manageableIn(TourOverlay::currentTenantId())->findOrFail($this->tourId);
+        return Tour::query()->with('steps')->manageableIn(TourOverlay::authoringTenantId())->findOrFail($this->tourId);
     }
 
     /**
@@ -70,7 +70,7 @@ class TourRecorder extends Component
 
         $tour = $this->getTour();
 
-        DB::transaction(function () use ($tour, $validated): void {
+        OnboardingDatabase::connection()->transaction(function () use ($tour, $validated): void {
             $keptIds = [];
 
             foreach (array_values($validated) as $order => $data) {
@@ -152,7 +152,7 @@ class TourRecorder extends Component
             return null;
         }
 
-        $tenantId = TourOverlay::currentTenantId();
+        $tenantId = TourOverlay::authoringTenantId();
 
         $tour = Tour::query()->firstOrCreate(
             ['key' => $key],

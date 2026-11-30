@@ -1,5 +1,6 @@
 <?php
 
+use Arzcode\InfinitoOnboarding\Enums\TourMode;
 use Arzcode\InfinitoOnboarding\Filament\Resources\TourResource\Pages\CreateTour;
 use Arzcode\InfinitoOnboarding\Filament\Resources\TourResource\Pages\EditTour;
 use Arzcode\InfinitoOnboarding\Filament\Resources\TourResource\RelationManagers\StepsRelationManager;
@@ -11,6 +12,8 @@ use Arzcode\InfinitoOnboarding\Support\TourExporter;
 use Arzcode\InfinitoOnboarding\Support\TourImporter;
 use Arzcode\InfinitoOnboarding\Tests\Fixtures\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Field;
+use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Support\Arr;
 use Livewire\Livewire;
 
@@ -149,6 +152,30 @@ describe('resource', function (): void {
 
         Livewire::test(CreateTour::class)->assertSee('Translations')->assertSee('ES');
     });
+
+    it('puts the base fields in a tab for the default locale', function (): void {
+        config()->set('infinito-onboarding.locales', ['en', 'es']);
+        config()->set('infinito-onboarding.locale_labels', ['en' => 'English', 'es' => 'Spanish']);
+
+        $tabs = fn (Field $field): bool => $field->getContainer()->getParentComponent() instanceof Tab;
+
+        Livewire::test(CreateTour::class)
+            ->assertSeeInOrder(['English', 'Spanish'])
+            ->assertFormFieldExists('name', $tabs)
+            ->assertFormFieldExists('translations.es.name', $tabs)
+            ->fillForm(['name' => 'Welcome', 'key' => 'welcome', 'mode' => TourMode::Tour, 'version' => '1', 'translations' => ['es' => ['name' => 'Bienvenida']]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(Tour::query()->where('key', 'welcome')->first()?->translated('name', 'es'))->toBe('Bienvenida');
+    });
+
+    it('keeps the base fields in place in single-language apps', function (): void {
+        config()->set('infinito-onboarding.locales', []);
+
+        Livewire::test(CreateTour::class)
+            ->assertFormFieldExists('name', fn (Field $field): bool => ! $field->getContainer()->getParentComponent() instanceof Tab);
+    });
 });
 
 describe('builder and interchange', function (): void {
@@ -189,4 +216,10 @@ it('ships every interface string in every bundled language', function (): void {
     foreach (glob(__DIR__ . '/../../resources/lang/*', GLOB_ONLYDIR) as $directory) {
         expect($keys(basename($directory)))->toEqualCanonicalizing($english);
     }
+});
+
+it('translates the popover close button', function (): void {
+    app()->setLocale('ca');
+
+    expect(TourOverlay::labels()['close'])->toBe('Tancar');
 });

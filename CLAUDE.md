@@ -26,7 +26,7 @@ Targets: **PHP 8.3+, Laravel 12+, Filament 5, Livewire 4**.
 
 ## Database schema
 
-Table names come from `config('infinito-onboarding.table_names')`. Defaults:
+Table names come from `config('infinito-onboarding.table_names')`. Every model, transaction and the migration use `config('infinito-onboarding.connection')` (null = default connection) through `Concerns\UsesOnboardingConnection` / `Support\OnboardingDatabase`; never touch the onboarding tables through `DB::` or `Schema::` without it. Defaults:
 
 | Config key | Default table | Key columns |
 |---|---|---|
@@ -50,7 +50,8 @@ Models: `Models\Tour`, `Models\TourStep`, `Models\TourCompletion`, `Models\TourE
 3. `now()` is within `[starts_at, ends_at]` (null bounds are open)
 4. `route_pattern` matches the current route (`Str::is()`, so `*` wildcards work; null pattern matches everything)
 5. the user passes the `audience` gate (roles / permissions / abilities, gracefully skipped if no permission package is present)
-6. `tenant_id` equals the current tenant, or is null
+6. `tenant_id` equals the current tenant, or is null (the current tenant is `Filament::getTenant()`, or the plugin's `->tenant()` closure for apps without Filament tenancy)
+   - a tour with a null `tenant_id` must also pass `Support\TenantTargets::allows()`: when `audience.tenants` / `audience.tenant_groups` are set, the tenant must be listed or belong to a listed group (groups from the plugin's `->tenantGroups()`, read at resolve time). Every path that lists tours for a user (overlay, changelog trigger, `unseenFor`) goes through `passesTenant()`.
 7. **no completion row** exists for (`tour`, `user`, `tenant`, `version`) — bumping `version` re-shows the tour
 
 `TourResource` sets `$isScopedToTenant = false` (Tour has no tenant relationship; Filament's global scope would throw on every Tour query) and scopes by `tenant_id` through `Tour::scopeManageableIn()`. Anything that lets authors manage tours must use that scope too.
@@ -65,7 +66,7 @@ Only the picked element's **own** attributes identify it (or those of an ancesto
 2. Stable element `id` (not Livewire/Alpine generated, not counters like `input-1`). Score: green.
 3. `[wire:name="App\Filament\Widgets\X"]` — Livewire 4 component roots (widgets, pages, relation managers). Score: green.
 4. Stable `wire:key` (not `lw-…`, no 20-char Livewire ids), `wire:click`, link `href` / form `action` path, input `name`. Score: amber.
-5. Shortest unique path from the nearest identified ancestor (1–4). Score: amber when at most 3 levels deep, red otherwise.
+5. Inside the nearest identified ancestor (1–4): the element's own identity when it is repeated elsewhere (`[wire:name="…Topbar"] a[href$="/x"]` for a link that is also in the mobile sidebar), otherwise the shortest unique path. Score: amber when at most 3 levels deep, red otherwise.
 6. Generated `tag:nth-of-type` path from the document. Score: red (flagged as fragile in the UI, with a hint naming the component to add `->tourTarget()` to).
 
 A selector that matches more than one element is always red.

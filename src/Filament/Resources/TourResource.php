@@ -12,8 +12,10 @@ use Arzcode\InfinitoOnboarding\InfinitoOnboardingPlugin;
 use Arzcode\InfinitoOnboarding\Livewire\TourOverlay;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Support\Cast;
+use Arzcode\InfinitoOnboarding\Support\Locales;
 use Arzcode\InfinitoOnboarding\Support\PanelRoutes;
 use Arzcode\InfinitoOnboarding\Support\Segments;
+use Arzcode\InfinitoOnboarding\Support\TenantTargets;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -35,6 +37,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -42,6 +45,7 @@ use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -57,6 +61,9 @@ class TourResource extends Resource
     protected static ?string $slug = 'onboarding-tours';
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    // tours are authoring config, not records people look up: keep them out of the panel's global search
+    protected static bool $isGloballySearchable = false;
 
     protected static bool $hasTitleCaseModelLabel = false;
 
@@ -110,16 +117,7 @@ class TourResource extends Resource
                     ->columnSpan(2)
                     ->columns(2)
                     ->schema([
-                        TextInput::make('name')
-                            ->label(__('infinito-onboarding::onboarding.resource.fields.name'))
-                            ->required()
-                            ->maxLength(255)
-                            ->live(onBlur: true)
-                            ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
-                                if (blank($get('key')) && filled($state)) {
-                                    $set('key', Str::slug($state));
-                                }
-                            }),
+                        ...(Locales::isMultilingual() ? [] : [static::nameField()]),
                         TextInput::make('key')
                             ->label(__('infinito-onboarding::onboarding.resource.fields.key'))
                             ->helperText(__('infinito-onboarding::onboarding.resource.fields.key_help'))
@@ -127,10 +125,7 @@ class TourResource extends Resource
                             ->alphaDash()
                             ->maxLength(255)
                             ->unique(ignoreRecord: true),
-                        Textarea::make('description')
-                            ->label(__('infinito-onboarding::onboarding.resource.fields.description'))
-                            ->rows(2)
-                            ->columnSpanFull(),
+                        ...(Locales::isMultilingual() ? [] : [static::descriptionField()]),
                         Select::make('mode')
                             ->label(__('infinito-onboarding::onboarding.resource.fields.mode'))
                             ->options(TourMode::class)
@@ -187,24 +182,24 @@ class TourResource extends Resource
                             ->minValue(0),
                     ]),
 
-                ...TranslationTabs::make([
-                    'name' => fn (string $path, string $locale): TextInput => TextInput::make($path)
-                        ->label(__('infinito-onboarding::onboarding.resource.fields.name'))
-                        ->maxLength(255),
-                    'description' => fn (string $path, string $locale): Textarea => Textarea::make($path)
-                        ->label(__('infinito-onboarding::onboarding.resource.fields.description'))
-                        ->rows(2),
-                ]),
+                ...TranslationTabs::make(
+                    fields: [
+                        'name' => fn (string $path, string $locale): TextInput => TextInput::make($path)
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.name'))
+                            ->maxLength(255),
+                        'description' => fn (string $path, string $locale): Textarea => Textarea::make($path)
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.description'))
+                            ->rows(2),
+                    ],
+                    default: [static::nameField(), static::descriptionField()]
+                ),
 
                 Section::make(__('infinito-onboarding::onboarding.resource.sections.audience'))
                     ->description(__('infinito-onboarding::onboarding.resource.sections.audience_help'))
                     ->columnSpanFull()
-                    ->columns(3)
+                    ->columns(4)
                     ->schema([
-                        TagsInput::make('audience.roles')
-                            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles'))
-                            ->suggestions(fn (): array => static::roleSuggestions())
-                            ->placeholder('admin'),
+                        static::roleField(),
                         TagsInput::make('audience.permissions')
                             ->label(__('infinito-onboarding::onboarding.resource.fields.audience_permissions'))
                             ->placeholder('export orders'),
@@ -214,6 +209,19 @@ class TourResource extends Resource
                             ->multiple()
                             ->options(fn (): array => app(Segments::class)->options())
                             ->visible(fn (): bool => app(Segments::class)->names() !== []),
+                        Select::make('audience.tenants')
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_tenants'))
+                            ->helperText(__('infinito-onboarding::onboarding.resource.fields.audience_tenants_help'))
+                            ->multiple()
+                            ->searchable()
+                            ->options(fn (): array => app(TenantTargets::class)->options())
+                            ->visible(fn (): bool => app(TenantTargets::class)->hasOptions()),
+                        Select::make('audience.tenant_groups')
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_tenant_groups'))
+                            ->helperText(__('infinito-onboarding::onboarding.resource.fields.audience_tenant_groups_help'))
+                            ->multiple()
+                            ->options(fn (): array => app(TenantTargets::class)->groupOptions())
+                            ->visible(fn (): bool => app(TenantTargets::class)->hasGroups()),
                         TextInput::make('tenant_id')
                             ->label(__('infinito-onboarding::onboarding.resource.fields.tenant_id'))
                             ->helperText(__('infinito-onboarding::onboarding.resource.fields.tenant_id_help'))
@@ -272,11 +280,25 @@ class TourResource extends Resource
                 static::resetSeenStateAction(),
                 DeleteAction::make(),
             ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+            ->toolbarActions(static::bulkActions());
+    }
+
+    /**
+     * Shared with the steps table.
+     *
+     * @return list<BulkActionGroup>
+     */
+    public static function bulkActions(): array
+    {
+        if (! config()->boolean('infinito-onboarding.bulk_actions', true)) {
+            return [];
+        }
+
+        return [
+            BulkActionGroup::make([
+                DeleteBulkAction::make(),
+            ]),
+        ];
     }
 
     public static function previewAction(): Action
@@ -438,7 +460,7 @@ class TourResource extends Resource
         $query = parent::getEloquentQuery();
 
         return $query
-            ->manageableIn(TourOverlay::currentTenantId())
+            ->manageableIn(TourOverlay::authoringTenantId())
             ->withCount(['steps', 'completions']);
     }
 
@@ -468,7 +490,7 @@ class TourResource extends Resource
 
         $data['audience'] = $audience === [] ? null : $audience;
 
-        if (($tenantId = TourOverlay::currentTenantId()) !== null) {
+        if (($tenantId = TourOverlay::authoringTenantId()) !== null) {
             $data['tenant_id'] = $tenantId;
         }
 
@@ -477,6 +499,70 @@ class TourResource extends Resource
         }
 
         return $data;
+    }
+
+    protected static function nameField(): TextInput
+    {
+        return TextInput::make('name')
+            ->label(__('infinito-onboarding::onboarding.resource.fields.name'))
+            ->required()
+            ->maxLength(255)
+            ->live(onBlur: true)
+            ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
+                if (blank($get('key')) && filled($state)) {
+                    $set('key', Str::slug($state));
+                }
+            });
+    }
+
+    protected static function descriptionField(): Textarea
+    {
+        return Textarea::make('description')
+            ->label(__('infinito-onboarding::onboarding.resource.fields.description'))
+            ->rows(2)
+            ->columnSpanFull();
+    }
+
+    /**
+     * A select of the configured role enum's cases, or free text with
+     * suggestions from spatie/laravel-permission when there is no enum.
+     */
+    protected static function roleField(): Select|TagsInput
+    {
+        $options = static::roleEnumOptions();
+
+        if ($options !== []) {
+            return Select::make('audience.roles')
+                ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles'))
+                ->multiple()
+                ->options($options);
+        }
+
+        return TagsInput::make('audience.roles')
+            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles'))
+            ->suggestions(fn (): array => static::roleSuggestions())
+            ->placeholder('admin');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function roleEnumOptions(): array
+    {
+        $enum = Cast::string(config('infinito-onboarding.role_enum'));
+
+        if ($enum === null || ! enum_exists($enum) || ! is_subclass_of($enum, BackedEnum::class)) {
+            return [];
+        }
+
+        $options = [];
+
+        foreach ($enum::cases() as $case) {
+            $label = $case instanceof HasLabel ? $case->getLabel() : null;
+            $options[(string) $case->value] = $label instanceof Htmlable ? $label->toHtml() : ($label ?? $case->name);
+        }
+
+        return $options;
     }
 
     /**

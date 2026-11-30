@@ -2,6 +2,7 @@
 
 namespace Arzcode\InfinitoOnboarding\Models;
 
+use Arzcode\InfinitoOnboarding\Concerns\UsesOnboardingConnection;
 use Arzcode\InfinitoOnboarding\Database\Factories\TourEventFactory;
 use Arzcode\InfinitoOnboarding\Enums\TourEventType;
 use Carbon\CarbonImmutable;
@@ -30,6 +31,8 @@ class TourEvent extends Model
 {
     /** @use HasFactory<TourEventFactory> */
     use HasFactory;
+
+    use UsesOnboardingConnection;
 
     public const UPDATED_AT = null;
 

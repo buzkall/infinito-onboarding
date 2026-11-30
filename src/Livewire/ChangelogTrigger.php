@@ -59,7 +59,7 @@ class ChangelogTrigger extends Component
             ->orderByDesc('published_at')
             ->orderByDesc('id')
             ->get()
-            ->filter(fn (Tour $tour): bool => $resolver->passesAudience($tour, $user))
+            ->filter(fn (Tour $tour): bool => $resolver->passesGates($tour, $user, $this->tenantId))
             ->take($this->limit)
             ->values();
     }
@@ -68,6 +68,15 @@ class ChangelogTrigger extends Component
      * @return Collection<int, Tour>
      */
     public function getUnseenChangelogs(): Collection
+    {
+        return $this->unseenAmong($this->getChangelogs());
+    }
+
+    /**
+     * @param  Collection<int, Tour>  $changelogs
+     * @return Collection<int, Tour>
+     */
+    protected function unseenAmong(Collection $changelogs): Collection
     {
         $user = $this->user();
 
@@ -78,7 +87,7 @@ class ChangelogTrigger extends Component
         /** @var TourResolver $resolver */
         $resolver = app(TourResolver::class);
 
-        return $resolver->withoutSeen($this->getChangelogs(), $user, $this->tenantId);
+        return $resolver->withoutSeen($changelogs, $user, $this->tenantId);
     }
 
     public function hasUnseen(): bool
@@ -126,9 +135,12 @@ class ChangelogTrigger extends Component
         /** @var view-string $view */
         $view = 'infinito-onboarding::livewire.changelog-trigger';
 
+        // one query for both: the list and its unseen badge
+        $changelogs = $this->getChangelogs();
+
         return view($view, [
-            'changelogs' => $this->getChangelogs(),
-            'hasUnseen' => $this->hasUnseen(),
+            'changelogs' => $changelogs,
+            'hasUnseen' => $this->unseenAmong($changelogs)->isNotEmpty(),
         ]);
     }
 

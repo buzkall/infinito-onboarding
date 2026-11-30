@@ -6,6 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    public function getConnection(): ?string
+    {
+        return config('infinito-onboarding.connection') ?: parent::getConnection();
+    }
+
     public function up(): void
     {
         $tours = config('infinito-onboarding.table_names.tours', 'onboarding_tours');

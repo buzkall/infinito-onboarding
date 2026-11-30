@@ -13,6 +13,7 @@ use Arzcode\InfinitoOnboarding\Livewire\TourRecorder;
 use Arzcode\InfinitoOnboarding\Macros\TourTargetMacro;
 use Arzcode\InfinitoOnboarding\Support\Installer;
 use Arzcode\InfinitoOnboarding\Support\Segments;
+use Arzcode\InfinitoOnboarding\Support\TenantTargets;
 use Filament\Support\Assets\Asset;
 use Filament\Support\Assets\Css;
 use Filament\Support\Assets\Js;
@@ -54,6 +55,7 @@ class InfinitoOnboardingServiceProvider extends PackageServiceProvider
     public function packageRegistered(): void
     {
         $this->app->singleton(Segments::class);
+        $this->app->singleton(TenantTargets::class);
     }
 
     public function packageBooted(): void

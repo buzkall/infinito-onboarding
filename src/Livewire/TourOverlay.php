@@ -11,13 +11,16 @@ use Arzcode\InfinitoOnboarding\Models\TourStep;
 use Arzcode\InfinitoOnboarding\Support\Cast;
 use Arzcode\InfinitoOnboarding\Support\TourAnalytics;
 use Arzcode\InfinitoOnboarding\Support\TourResolver;
+use Closure;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
@@ -41,16 +44,43 @@ class TourOverlay extends Component
     #[Locked]
     public ?string $tenantId = null;
 
+    /** The render hook already resolved the tour (null: none due), so mount does not query again. */
+    #[Locked]
+    public bool $resolved = false;
+
+    /** Times the tour was replayed on this page: part of the runner's wire:key, so each replay restarts it. */
+    #[Locked]
+    public int $runs = 0;
+
     public function mount(): void
     {
         $this->path ??= request()->path();
         $this->tenantId ??= static::currentTenantId();
 
-        if ($this->tourId === null) {
+        if ($this->tourId === null && ! $this->resolved) {
             $plugin = static::plugin();
             $this->preview = $plugin instanceof InfinitoOnboardingPlugin && static::isPreviewRequest($plugin, request());
             $this->tourId = static::resolveTour($this->user(), $this->path, $this->tenantId, $this->preview, static::previewKey(request()))?->id;
         }
+    }
+
+    /**
+     * Replay this page's guided tour, whether or not the user has seen it.
+     * Triggered from the browser: `$dispatch('infinito-onboarding:replay')`
+     * in Alpine, or `Livewire.dispatch('infinito-onboarding:replay')`.
+     */
+    #[On('infinito-onboarding:replay')]
+    public function replay(): void
+    {
+        $tour = static::replayableTourFor($this->user(), $this->path ?? '', $this->tenantId);
+
+        if (! $tour instanceof Tour) {
+            return;
+        }
+
+        $this->tourId = $tour->id;
+        $this->preview = false;
+        $this->runs++;
     }
 
     public function getTour(): ?Tour
@@ -272,13 +302,20 @@ class TourOverlay extends Component
             return null;
         }
 
-        return static::resolveTour(
-            $user,
-            $request->path(),
-            static::currentTenantId(),
-            static::isPreviewRequest($plugin, $request),
-            static::previewKey($request),
+        $tenantId = static::currentTenantId();
+        $preview = static::isPreviewRequest($plugin, $request);
+        $previewKey = static::previewKey($request);
+
+        $tour = static::rememberForRequest(
+            ['due', $user->getAuthIdentifier(), $request->path(), $tenantId, $preview, $previewKey],
+            fn (): ?Tour => $preview
+                ? static::resolveTour($user, $request->path(), $tenantId, $preview, $previewKey)
+                : app(TourResolver::class)
+                    ->withoutSeen(static::eligibleForRequest($user, $request->path(), $tenantId), $user, $tenantId)
+                    ->first(),
         );
+
+        return $tour instanceof Tour ? $tour : null;
     }
 
     public static function resolveTour(
@@ -329,11 +366,94 @@ class TourOverlay extends Component
         return config()->string('infinito-onboarding.query_parameters.preview', 'onboarding-preview');
     }
 
+    /**
+     * The guided tour the current user can replay on the current page, for
+     * host apps that show a "repeat the tour" entry only when there is one.
+     * Call it while rendering the page, not from a Livewire update request.
+     */
+    public static function replayableTour(): ?Tour
+    {
+        $user = Filament::auth()->user();
+
+        if (! $user instanceof Authenticatable) {
+            return null;
+        }
+
+        return app(TourResolver::class)->replayableAmong(
+            static::eligibleForRequest($user, request()->path(), static::currentTenantId()),
+        );
+    }
+
+    /**
+     * The page's eligible tours, loaded and gated once: both the tour that is
+     * due and the one that can be replayed are picked from them.
+     *
+     * @return Collection<int, Tour>
+     */
+    protected static function eligibleForRequest(Authenticatable $user, string $path, ?string $tenantId): Collection
+    {
+        $tours = static::rememberForRequest(
+            ['eligible', $user->getAuthIdentifier(), $path, $tenantId],
+            fn (): Collection => app(TourResolver::class)->eligibleFor($user, $path, $tenantId),
+        );
+
+        return $tours instanceof Collection ? $tours->whereInstanceOf(Tour::class) : new Collection;
+    }
+
+    /**
+     * Keep a lookup for the rest of the request: the render hook and the host
+     * app's own components (a "repeat the tour" button) ask the same question
+     * while one page renders. Stored on the request, so nothing outlives it.
+     *
+     * @param  list<mixed>  $key
+     * @param  Closure(): mixed  $resolve
+     */
+    protected static function rememberForRequest(array $key, Closure $resolve): mixed
+    {
+        $attributes = request()->attributes;
+        $name = 'infinito-onboarding.' . md5(serialize($key));
+
+        if (! $attributes->has($name)) {
+            $attributes->set($name, $resolve());
+        }
+
+        return $attributes->get($name);
+    }
+
+    public static function replayableTourFor(?Authenticatable $user, string $path, ?string $tenantId): ?Tour
+    {
+        if (! $user instanceof Authenticatable) {
+            return null;
+        }
+
+        /** @var TourResolver $resolver */
+        $resolver = app(TourResolver::class);
+
+        return $resolver->replayableFor($user, $path, $tenantId);
+    }
+
     public static function currentTenantId(): ?string
     {
-        $tenant = Filament::getTenant();
+        $plugin = static::plugin();
 
-        return Cast::string($tenant?->getKey());
+        if ($plugin instanceof InfinitoOnboardingPlugin) {
+            return $plugin->getTenantId();
+        }
+
+        return Cast::string(Filament::getTenant()?->getKey());
+    }
+
+    /**
+     * The tenant authors manage tours for: the current tenant, or null when
+     * the plugin keeps authoring central (->tenant(…, scopeAuthoring: false)).
+     */
+    public static function authoringTenantId(): ?string
+    {
+        if (static::plugin()?->scopesAuthoringToTenant() === false) {
+            return null;
+        }
+
+        return static::currentTenantId();
     }
 
     /**
@@ -365,6 +485,7 @@ class TourOverlay extends Component
             'next' => __('infinito-onboarding::onboarding.overlay.next'),
             'previous' => __('infinito-onboarding::onboarding.overlay.previous'),
             'done' => __('infinito-onboarding::onboarding.overlay.done'),
+            'close' => __('infinito-onboarding::onboarding.overlay.close'),
             'progress' => __('infinito-onboarding::onboarding.overlay.progress', ['current' => '{{current}}', 'total' => '{{total}}']),
             'got_it' => __('infinito-onboarding::onboarding.hints.got_it'),
             'dismiss_all' => __('infinito-onboarding::onboarding.hints.dismiss_all'),

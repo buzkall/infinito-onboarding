@@ -9,7 +9,6 @@ use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
 use DateTimeInterface;
 use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -220,6 +219,20 @@ class TourDefinition
     public function segments(string ...$segments): static
     {
         return $this->mergeAudience(['segments' => array_values($segments)]);
+    }
+
+    /**
+     * Show the tour only in these tenants or in tenants of these groups
+     * (see Support\TenantTargets). Unlike tenant(), the tour stays central.
+     */
+    public function forTenants(string|int ...$tenants): static
+    {
+        return $this->mergeAudience(['tenants' => array_map(strval(...), array_values($tenants))]);
+    }
+
+    public function forTenantGroups(string ...$groups): static
+    {
+        return $this->mergeAudience(['tenant_groups' => array_values($groups)]);
     }
 
     /**
@@ -486,7 +499,7 @@ class TourDefinition
      */
     public function save(): Tour
     {
-        return DB::transaction(function (): Tour {
+        return OnboardingDatabase::connection()->transaction(function (): Tour {
             /** @var Tour $tour */
             $tour = Tour::query()->updateOrCreate(['key' => $this->key], $this->attributes);
 

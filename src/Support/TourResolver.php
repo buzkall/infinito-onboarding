@@ -45,14 +45,26 @@ class TourResolver
         ?string $tenantId = null,
         ?TourMode $mode = null,
     ): Collection {
-        $tours = $this->eligibleQuery($currentRoute, $tenantId, $mode)
-            ->get()
-            ->filter(fn (Tour $tour): bool => $tour->matchesRoute($currentRoute)
-                && $this->passesTenant($tour, $tenantId)
-                && $this->passesAudience($tour, $user))
-            ->values();
+        return $this->withoutSeen($this->eligibleFor($user, $currentRoute, $tenantId, $mode), $user, $tenantId);
+    }
 
-        return $this->withoutSeen($tours, $user, $tenantId);
+    /**
+     * Every tour the user may see, ordered by `sort`, ignoring seen-state. A
+     * null route matches every page.
+     *
+     * @return Collection<int, Tour>
+     */
+    public function eligibleFor(
+        Authenticatable $user,
+        ?string $currentRoute,
+        ?string $tenantId = null,
+        ?TourMode $mode = null,
+    ): Collection {
+        return $this->eligibleQuery($currentRoute, $tenantId, $mode)
+            ->get()
+            ->filter(fn (Tour $tour): bool => ($currentRoute === null || $tour->matchesRoute($currentRoute))
+                && $this->passesGates($tour, $user, $tenantId))
+            ->values();
     }
 
     /**
@@ -63,12 +75,7 @@ class TourResolver
      */
     public function unseenFor(Authenticatable $user, ?string $tenantId = null, ?TourMode $mode = null): Collection
     {
-        $tours = $this->eligibleQuery(null, $tenantId, $mode)
-            ->get()
-            ->filter(fn (Tour $tour): bool => $this->passesAudience($tour, $user))
-            ->values();
-
-        return $this->withoutSeen($tours, $user, $tenantId);
+        return $this->withoutSeen($this->eligibleFor($user, null, $tenantId, $mode), $user, $tenantId);
     }
 
     /**
@@ -87,11 +94,25 @@ class TourResolver
             return Tour::query()->with('steps')->where('key', $key)->forTenant($tenantId)->first();
         }
 
-        return $this->eligibleQuery($currentRoute, $tenantId, null)
-            ->get()
-            ->first(fn (Tour $tour): bool => $tour->matchesRoute($currentRoute)
-                && $this->passesTenant($tour, $tenantId)
-                && $this->passesAudience($tour, $user));
+        return $this->eligibleFor($user, $currentRoute, $tenantId)->first();
+    }
+
+    /**
+     * The guided tour a user can replay on this route: eligible in every way
+     * except seen-state, which is ignored. Changelogs reopen from the topbar
+     * trigger and hints keep their own per-beacon state, so both are left out.
+     */
+    public function replayableFor(Authenticatable $user, string $currentRoute, ?string $tenantId = null): ?Tour
+    {
+        return $this->replayableAmong($this->eligibleFor($user, $currentRoute, $tenantId));
+    }
+
+    /**
+     * @param  Collection<int, Tour>  $eligible
+     */
+    public function replayableAmong(Collection $eligible): ?Tour
+    {
+        return $eligible->first(fn (Tour $tour): bool => $tour->mode === TourMode::Tour);
     }
 
     /**
@@ -103,8 +124,7 @@ class TourResolver
             && $tour->isPublished()
             && $tour->isWithinWindow()
             && $tour->matchesRoute($currentRoute)
-            && $this->passesTenant($tour, $tenantId)
-            && $this->passesAudience($tour, $user)
+            && $this->passesGates($tour, $user, $tenantId)
             && ! $this->isSeen($tour, $user, $tenantId);
     }
 
@@ -139,10 +159,24 @@ class TourResolver
             ->values();
     }
 
+    /**
+     * The checks SQL cannot make. Every path that lists tours for a user goes
+     * through here.
+     */
+    public function passesGates(Tour $tour, Authenticatable $user, ?string $tenantId): bool
+    {
+        return $this->passesTenant($tour, $tenantId) && $this->passesAudience($tour, $user);
+    }
+
+    /**
+     * A tour owned by a tenant (`tenant_id`) only shows inside it. Any other
+     * tour shows everywhere unless its audience targets tenants or tenant
+     * groups (see Support\TenantTargets).
+     */
     public function passesTenant(Tour $tour, ?string $tenantId): bool
     {
         if (blank($tour->tenant_id)) {
-            return true;
+            return app(TenantTargets::class)->allows($tour->audience ?? [], $tenantId);
         }
 
         return filled($tenantId) && (string) $tour->tenant_id === (string) $tenantId;
@@ -219,8 +253,8 @@ class TourResolver
      */
     protected function eligibleQuery(?string $currentRoute, ?string $tenantId, ?TourMode $mode)
     {
+        // no steps: choosing a tour never reads them, and only the one shown needs them
         $query = Tour::query()
-            ->with('steps')
             ->active()
             ->published()
             ->withinWindow()

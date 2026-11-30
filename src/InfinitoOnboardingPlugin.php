@@ -7,7 +7,9 @@ use Arzcode\InfinitoOnboarding\Livewire\ChangelogTrigger;
 use Arzcode\InfinitoOnboarding\Livewire\TourOverlay;
 use Arzcode\InfinitoOnboarding\Livewire\TourRecorder;
 use Arzcode\InfinitoOnboarding\Models\Tour;
+use Arzcode\InfinitoOnboarding\Support\Cast;
 use Arzcode\InfinitoOnboarding\Support\Segments;
+use Arzcode\InfinitoOnboarding\Support\TenantTargets;
 use Closure;
 use Filament\Contracts\Plugin;
 use Filament\Facades\Filament;
@@ -39,6 +41,16 @@ class InfinitoOnboardingPlugin implements Plugin
     protected bool|Closure $hasTopbarTrigger = false;
 
     protected string $topbarTriggerHook = PanelsRenderHook::GLOBAL_SEARCH_AFTER;
+
+    protected ?Closure $tenantUsing = null;
+
+    protected bool $scopesAuthoringToTenant = true;
+
+    /** @var (Closure(): iterable<array-key, mixed>)|null */
+    protected ?Closure $tenantOptions = null;
+
+    /** @var (Closure(): iterable<array-key, mixed>)|null */
+    protected ?Closure $tenantGroups = null;
 
     public static function make(): static
     {
@@ -75,6 +87,17 @@ class InfinitoOnboardingPlugin implements Plugin
 
         foreach ($this->segments as $name => $definition) {
             $registry->register($name, $definition);
+        }
+
+        /** @var TenantTargets $targets */
+        $targets = app(TenantTargets::class);
+
+        if ($this->tenantOptions instanceof Closure) {
+            $targets->setOptions($this->tenantOptions);
+        }
+
+        if ($this->tenantGroups instanceof Closure) {
+            $targets->setGroups($this->tenantGroups);
         }
     }
 
@@ -219,6 +242,71 @@ class InfinitoOnboardingPlugin implements Plugin
         return (bool) $this->evaluate($this->hasTopbarTrigger);
     }
 
+    /**
+     * Resolve the tenant id from somewhere other than Filament tenancy, e.g.
+     * a database-per-tenant app: `->tenant(fn () => Tenant::current()?->id)`.
+     * It scopes tours, seen-state and analytics exactly as a Filament tenant
+     * would. Without it, the panel's Filament tenant is used.
+     */
+    public function tenant(?Closure $callback, bool $scopeAuthoring = true): static
+    {
+        $this->tenantUsing = $callback;
+        $this->scopesAuthoringToTenant = $scopeAuthoring;
+
+        return $this;
+    }
+
+    /**
+     * Whether authors working inside a tenant only manage that tenant's tours
+     * (the resource, record-mode drafts). Pass `scopeAuthoring: false` to
+     * ->tenant() when tours are authored centrally and targeted at tenants
+     * through ->tenantOptions() / ->tenantGroups() instead.
+     */
+    public function scopesAuthoringToTenant(): bool
+    {
+        return $this->scopesAuthoringToTenant;
+    }
+
+    /**
+     * Tenants a tour can be targeted at, one by one, in the resource's
+     * audience section: `fn () => Team::pluck('name', 'id')`.
+     *
+     * @param  Closure(): iterable<array-key, mixed>  $options  tenant id => label
+     */
+    public function tenantOptions(Closure $options): static
+    {
+        $this->tenantOptions = $options;
+
+        return $this;
+    }
+
+    /**
+     * Groups of tenants a tour can be targeted at, e.g. by language or plan:
+     * `fn () => ['es' => ['label' => 'Spanish', 'tenants' => [1, 4]]]`.
+     * Membership is read when the tour resolves, so new tenants join their
+     * groups without editing the tour.
+     *
+     * @param  Closure(): iterable<array-key, mixed>  $groups
+     */
+    public function tenantGroups(Closure $groups): static
+    {
+        $this->tenantGroups = $groups;
+
+        return $this;
+    }
+
+    public function getTenantId(): ?string
+    {
+        if ($this->tenantUsing instanceof Closure) {
+            $tenantId = Cast::string($this->evaluate($this->tenantUsing));
+
+            // Compare explicitly: tenant `0` is falsy but still a real tenant.
+            return $tenantId === '' ? null : $tenantId;
+        }
+
+        return Cast::string(Filament::getTenant()?->getKey());
+    }
+
     public function isAuthorized(?Authenticatable $user = null): bool
     {
         $user ??= Filament::auth()->user();
@@ -333,14 +421,17 @@ class InfinitoOnboardingPlugin implements Plugin
 
         $tour = TourOverlay::resolveTourForRequest($this, request());
 
-        if (! $tour instanceof Tour) {
+        // with nothing due, the overlay still renders (idle) when the page has a
+        // tour the user can replay, so it is there to hear the replay event
+        if (! $tour instanceof Tour && ! TourOverlay::replayableTour() instanceof Tour) {
             return '';
         }
 
         return Blade::render('@livewire($component, $params)', [
             'component' => TourOverlay::class,
             'params' => [
-                'tourId' => $tour->id,
+                'tourId' => $tour?->id,
+                'resolved' => true,
                 'preview' => TourOverlay::isPreviewRequest($this, request()),
             ],
         ]);

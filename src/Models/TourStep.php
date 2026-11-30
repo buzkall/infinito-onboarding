@@ -3,6 +3,7 @@
 namespace Arzcode\InfinitoOnboarding\Models;
 
 use Arzcode\InfinitoOnboarding\Concerns\HasTranslatedContent;
+use Arzcode\InfinitoOnboarding\Concerns\UsesOnboardingConnection;
 use Arzcode\InfinitoOnboarding\Database\Factories\TourStepFactory;
 use Arzcode\InfinitoOnboarding\Enums\Placement;
 use Arzcode\InfinitoOnboarding\Enums\TargetType;
@@ -31,6 +32,7 @@ class TourStep extends Model
     use HasFactory;
 
     use HasTranslatedContent;
+    use UsesOnboardingConnection;
 
     protected $guarded = [];
 

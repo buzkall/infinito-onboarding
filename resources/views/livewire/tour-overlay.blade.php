@@ -27,7 +27,7 @@
             </div>
         @else
             <div
-                wire:key="io-tour-{{ $tour->id }}-{{ $tour->version }}"
+                wire:key="io-tour-{{ $tour->id }}-{{ $tour->version }}-{{ $this->runs }}"
                 wire:ignore
                 data-tour-key="{{ $tour->key }}"
                 x-data="infinitoOnboardingTour({

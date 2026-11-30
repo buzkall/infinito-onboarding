@@ -8,10 +8,9 @@ use Arzcode\InfinitoOnboarding\Filament\Resources\TourResource;
 use Arzcode\InfinitoOnboarding\Filament\Support\TranslationTabs;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
 use Arzcode\InfinitoOnboarding\Support\Cast;
-use Filament\Actions\BulkActionGroup;
+use Arzcode\InfinitoOnboarding\Support\Locales;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
@@ -47,16 +46,40 @@ class StepsRelationManager extends RelationManager
         return __('infinito-onboarding::onboarding.resource.steps.title');
     }
 
+    protected static function titleField(): TextInput
+    {
+        return TextInput::make('title')
+            ->label(__('infinito-onboarding::onboarding.resource.steps.fields.title'))
+            ->required()
+            ->maxLength(255)
+            ->columnSpanFull();
+    }
+
+    protected static function bodyField(): RichEditor
+    {
+        return RichEditor::make('body')
+            ->label(__('infinito-onboarding::onboarding.resource.steps.fields.body'))
+            ->toolbarButtons(['bold', 'italic', 'link', 'bulletList', 'orderedList', 'underline'])
+            ->columnSpanFull();
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema
             ->columns(2)
             ->components([
-                TextInput::make('title')
-                    ->label(__('infinito-onboarding::onboarding.resource.steps.fields.title'))
-                    ->required()
-                    ->maxLength(255)
-                    ->columnSpanFull(),
+                ...TranslationTabs::make(
+                    fields: [
+                        'title' => fn (string $path, string $locale): TextInput => TextInput::make($path)
+                            ->label(__('infinito-onboarding::onboarding.resource.steps.fields.title'))
+                            ->maxLength(255),
+                        'body' => fn (string $path, string $locale): RichEditor => RichEditor::make($path)
+                            ->label(__('infinito-onboarding::onboarding.resource.steps.fields.body'))
+                            ->toolbarButtons(['bold', 'italic', 'link', 'bulletList', 'orderedList', 'underline']),
+                    ],
+                    default: [static::titleField(), static::bodyField()]
+                ),
+                ...(Locales::isMultilingual() ? [] : [static::titleField()]),
                 Select::make('target_type')
                     ->label(__('infinito-onboarding::onboarding.resource.steps.fields.target_type'))
                     ->options(TargetType::class)
@@ -77,24 +100,13 @@ class StepsRelationManager extends RelationManager
                     ->required(fn (Get $get): bool => $get('target_type') !== TargetType::None->value && $get('target_type') !== TargetType::None)
                     ->visible(fn (Get $get): bool => $get('target_type') !== TargetType::None->value && $get('target_type') !== TargetType::None)
                     ->maxLength(255),
-                RichEditor::make('body')
-                    ->label(__('infinito-onboarding::onboarding.resource.steps.fields.body'))
-                    ->toolbarButtons(['bold', 'italic', 'link', 'bulletList', 'orderedList', 'underline'])
-                    ->columnSpanFull(),
+                ...(Locales::isMultilingual() ? [] : [static::bodyField()]),
                 Select::make('placement')
                     ->label(__('infinito-onboarding::onboarding.resource.steps.fields.placement'))
                     ->options(Placement::class)
                     ->default(Placement::Auto)
                     ->required()
                     ->native(false),
-                ...TranslationTabs::make([
-                    'title' => fn (string $path, string $locale): TextInput => TextInput::make($path)
-                        ->label(__('infinito-onboarding::onboarding.resource.steps.fields.title'))
-                        ->maxLength(255),
-                    'body' => fn (string $path, string $locale): RichEditor => RichEditor::make($path)
-                        ->label(__('infinito-onboarding::onboarding.resource.steps.fields.body'))
-                        ->toolbarButtons(['bold', 'italic', 'link', 'bulletList', 'orderedList', 'underline']),
-                ]),
                 Toggle::make('extra.advance_on_click')
                     ->label(__('infinito-onboarding::onboarding.resource.steps.fields.advance_on_click'))
                     ->helperText(__('infinito-onboarding::onboarding.resource.steps.fields.advance_on_click_help'))
@@ -215,10 +227,6 @@ class StepsRelationManager extends RelationManager
                 EditAction::make()->mutateDataUsing(fn (array $data): array => static::cleanStepData($data)),
                 DeleteAction::make(),
             ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+            ->toolbarActions(TourResource::bulkActions());
     }
 }

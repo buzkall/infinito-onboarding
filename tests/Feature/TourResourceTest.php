@@ -12,8 +12,12 @@ use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourCompletion;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
 use Arzcode\InfinitoOnboarding\Support\PanelRoutes;
+use Arzcode\InfinitoOnboarding\Tests\Fixtures\Role;
 use Arzcode\InfinitoOnboarding\Tests\Fixtures\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Panel;
 use Livewire\Livewire;
 
@@ -36,7 +40,7 @@ it('is labelled Tours in the navigation and the table', function (string $locale
 
     expect(TourResource::getNavigationLabel())->toBe('Tours')
         ->and(TourResource::getPluralModelLabel())->toBe('Tours');
-})->with(['en', 'es']);
+})->with(['en', 'es', 'ca']);
 
 it('is gated behind the plugin authorize closure', function (): void {
     $this->actingAs($this->viewer);
@@ -311,4 +315,59 @@ it('strips empty audience criteria and handles the publish toggle when saving', 
 
     expect($data['published_at'])->not->toBeNull()
         ->and($data['audience'])->toBe(['roles' => ['admin']]);
+});
+
+it('stays out of the panel global search', function (): void {
+    expect(TourResource::canGloballySearch())->toBeFalse();
+});
+
+it('offers bulk delete on the tour and step tables by default', function (): void {
+    $tour = Tour::factory()->create();
+    $this->actingAs($this->author);
+
+    expect(Livewire::test(ListTours::class)->instance()->getTable()->isSelectionEnabled())->toBeTrue()
+        ->and(Livewire::test(StepsRelationManager::class, ['ownerRecord' => $tour, 'pageClass' => EditTour::class])->instance()->getTable()->isSelectionEnabled())->toBeTrue();
+});
+
+it('drops bulk actions and row selection when the config turns them off', function (): void {
+    config()->set('infinito-onboarding.bulk_actions', false);
+    $tour = Tour::factory()->create();
+    $this->actingAs($this->author);
+
+    expect(Livewire::test(ListTours::class)->instance()->getTable()->isSelectionEnabled())->toBeFalse()
+        ->and(Livewire::test(StepsRelationManager::class, ['ownerRecord' => $tour, 'pageClass' => EditTour::class])->instance()->getTable()->isSelectionEnabled())->toBeFalse();
+});
+
+describe('role enum', function (): void {
+    it('lists the configured enum cases as role options', function (): void {
+        config()->set('infinito-onboarding.role_enum', Role::class);
+
+        expect(TourResource::roleEnumOptions())->toBe(['admin' => 'Administrator', 'teacher' => 'Teacher']);
+    });
+
+    it('ignores a role enum that is not a backed enum', function (string $enum): void {
+        config()->set('infinito-onboarding.role_enum', $enum);
+
+        expect(TourResource::roleEnumOptions())->toBe([]);
+    })->with([User::class, 'App\Missing\Role']);
+
+    it('picks roles from a select when an enum is configured', function (): void {
+        config()->set('infinito-onboarding.role_enum', Role::class);
+        $this->actingAs($this->author);
+
+        Livewire::test(CreateTour::class)
+            ->assertFormFieldExists('audience.roles', fn (Field $field): bool => $field instanceof Select && $field->getOptions() === ['admin' => 'Administrator', 'teacher' => 'Teacher'])
+            ->fillForm(['name' => 'Roles', 'key' => 'roles', 'mode' => TourMode::Tour, 'version' => '1', 'audience' => ['roles' => ['teacher']]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(Tour::query()->where('key', 'roles')->first()?->audience)->toBe(['roles' => ['teacher']]);
+    });
+
+    it('keeps free text roles without an enum', function (): void {
+        $this->actingAs($this->author);
+
+        Livewire::test(CreateTour::class)
+            ->assertFormFieldExists('audience.roles', fn (Field $field): bool => $field instanceof TagsInput);
+    });
 });

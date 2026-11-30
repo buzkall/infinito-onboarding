@@ -4,6 +4,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Database connection
+    |--------------------------------------------------------------------------
+    |
+    | The connection the onboarding tables live on. Null follows
+    | `database.default`. Apps with a database per tenant, which switch the
+    | default connection on each request, set this to the central connection
+    | so every tenant reads the same tours. Pair it with the plugin's
+    | `->tenant(fn () => …)` so seen-state stays separate per tenant.
+    |
+    */
+
+    'connection' => null,
+
+    /*
+    |--------------------------------------------------------------------------
     | Table names
     |--------------------------------------------------------------------------
     |
@@ -72,6 +87,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Role enum
+    |--------------------------------------------------------------------------
+    |
+    | A backed enum listing the app's roles, e.g. App\Enums\Role::class. When
+    | set, the audience "Roles" field is a select of its cases (stored by
+    | value, labelled through HasLabel) instead of free text. Matching still
+    | goes through the user's hasRole() / hasAnyRole().
+    |
+    */
+
+    'role_enum' => null,
+
+    /*
+    |--------------------------------------------------------------------------
     | Locales
     |--------------------------------------------------------------------------
     |
@@ -109,5 +138,18 @@ return [
         'prune_after_days' => 90,
         'max_events_per_minute' => 60,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Bulk actions
+    |--------------------------------------------------------------------------
+    |
+    | Bulk delete on the tours and steps tables. Filament formats the selection
+    | count with the app locale, so apps whose locale is not a valid ICU locale
+    | (a custom dialect code) get a NumberFormatter error and can turn it off.
+    |
+    */
+
+    'bulk_actions' => true,
 
 ];

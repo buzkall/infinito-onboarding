@@ -3,6 +3,7 @@
 namespace Arzcode\InfinitoOnboarding\Models;
 
 use Arzcode\InfinitoOnboarding\Concerns\HasTranslatedContent;
+use Arzcode\InfinitoOnboarding\Concerns\UsesOnboardingConnection;
 use Arzcode\InfinitoOnboarding\Database\Factories\TourFactory;
 use Arzcode\InfinitoOnboarding\Enums\TourMode;
 use Arzcode\InfinitoOnboarding\Support\TourDefinition;
@@ -41,6 +42,7 @@ class Tour extends Model
     use HasFactory;
 
     use HasTranslatedContent;
+    use UsesOnboardingConnection;
 
     protected $guarded = [];
 

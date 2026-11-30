@@ -2,6 +2,7 @@
 
 namespace Arzcode\InfinitoOnboarding\Models;
 
+use Arzcode\InfinitoOnboarding\Concerns\UsesOnboardingConnection;
 use Arzcode\InfinitoOnboarding\Database\Factories\TourCompletionFactory;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -26,6 +27,8 @@ class TourCompletion extends Model
 {
     /** @use HasFactory<TourCompletionFactory> */
     use HasFactory;
+
+    use UsesOnboardingConnection;
 
     /**
      * Tenant-less completions are stored with an empty string so the unique

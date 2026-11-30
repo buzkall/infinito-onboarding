@@ -1,5 +1,6 @@
 <?php
 
+use Arzcode\InfinitoOnboarding\Enums\TourMode;
 use Arzcode\InfinitoOnboarding\Livewire\TourOverlay;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourCompletion;
@@ -177,5 +178,50 @@ describe('preview flag', function (): void {
             ->test(TourOverlay::class, ['path' => 'admin'])
             ->assertSet('tourId', $draft->id)
             ->assertSet('preview', true);
+    });
+});
+
+describe('replay', function (): void {
+    it('replays a tour the user already completed', function (): void {
+        $tour = Tour::factory()->create(['route_pattern' => 'admin']);
+        TourCompletion::factory()->for($tour)->create(['user_id' => $this->user->id, 'seen_version' => '1']);
+
+        Livewire::test(TourOverlay::class, ['path' => 'admin'])
+            ->assertSet('tourId', null)
+            ->dispatch('infinito-onboarding:replay')
+            ->assertSet('tourId', $tour->id)
+            ->assertSet('runs', 1)
+            ->assertSeeHtml('wire:key="io-tour-' . $tour->id . '-1-1"')
+            ->dispatch('infinito-onboarding:replay')
+            ->assertSeeHtml('wire:key="io-tour-' . $tour->id . '-1-2"');
+    });
+
+    it('only replays a tour the user may see on this page', function (): void {
+        Tour::factory()->create(['route_pattern' => 'admin/orders']);
+        Tour::factory()->create(['route_pattern' => 'admin', 'published_at' => null]);
+        Tour::factory()->create(['route_pattern' => 'admin', 'audience' => ['roles' => ['nobody']]]);
+
+        Livewire::test(TourOverlay::class, ['path' => 'admin'])
+            ->dispatch('infinito-onboarding:replay')
+            ->assertSet('tourId', null)
+            ->assertSet('runs', 0);
+    });
+
+    it('never replays changelogs or hints', function (TourMode $mode): void {
+        Tour::factory()->create(['route_pattern' => 'admin', 'mode' => $mode]);
+
+        expect(TourOverlay::replayableTourFor($this->user, 'admin', null))->toBeNull();
+    })->with([TourMode::Changelog, TourMode::Hint]);
+
+    it('records the seen-state again when a replay ends', function (): void {
+        $tour = Tour::factory()->create(['route_pattern' => 'admin']);
+        TourCompletion::factory()->for($tour)->create(['user_id' => $this->user->id, 'seen_version' => '1', 'completed_at' => now()->subDay()]);
+
+        Livewire::test(TourOverlay::class, ['path' => 'admin'])
+            ->dispatch('infinito-onboarding:replay')
+            ->call('markDismissed');
+
+        expect(TourCompletion::query()->where('tour_id', $tour->id)->count())->toBe(1)
+            ->and(TourCompletion::query()->where('tour_id', $tour->id)->first()?->dismissed_at)->not->toBeNull();
     });
 });
