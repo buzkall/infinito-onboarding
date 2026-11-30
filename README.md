@@ -87,6 +87,9 @@ Only this package is touched: other plugins in the same `->plugins([...])` array
 | `resource(bool\|Closure, ?string $class)` | `false` | Registers `TourResource` (pass a subclass to customise it). |
 | `navigationGroup()` / `navigationSort()` | `null` | Placement of the resource in the sidebar. |
 | `topbarTrigger(bool\|Closure, string $hook)` | `false` | Renders the "What's new" changelog button (hook defaults to `GLOBAL_SEARCH_AFTER`). |
+| `segment(string, array\|Closure)` / `segments(array)` | none | Registers reusable audiences (see [Segments](#segments)). |
+| `tenant(?Closure, bool $scopeAuthoring = true)` | Filament's tenant | Resolves the tenant id in apps without Filament tenancy. `scopeAuthoring: false` keeps authoring central (see [Multi-tenancy](#multi-tenancy)). |
+| `tenantOptions(Closure)` / `tenantGroups(Closure)` | none | Tenants and groups of tenants a tour can be targeted at. |
 
 ## Screenshots
 
@@ -244,7 +247,7 @@ Set the locales you author in; the first one is the default and is stored in the
 'locale_labels' => ['es' => 'Español'],
 ```
 
-The tour and step forms then show a **Translations** tab per extra locale. At runtime the overlay uses the current app locale, then `fallback_locale` (defaults to the app's), then the default. No translation package is required; the builder and the JSON format carry translations too:
+The tour and step forms then show one tab per locale: the default locale's tab holds the base fields (name, description; step title, body) and every other tab its translation, so one tour serves every language. Record mode writes the default locale; fill the others from each step's edit form. At runtime the overlay uses the current app locale, then `fallback_locale` (defaults to the app's), then the default. No translation package is required; the builder and the JSON format carry translations too:
 
 ```php
 Tour::define('q3')
@@ -281,7 +284,7 @@ On every panel page load the package picks the first tour, ordered by `sort`, wh
 3. now is within `starts_at` / `ends_at` (null bounds are open)
 4. the route pattern matches the current path (`Str::is`, so `admin/orders*` works; comma-separate several; empty = every page)
 5. the user passes the audience gate (see below)
-6. `tenant_id` equals the current tenant or is null
+6. `tenant_id` equals the current tenant, or is null and the tour's tenant targets (if any) include the current tenant
 7. there is no completion row for the tour's **current version**
 
 Nothing at all is rendered when no tour resolves, so pages without a tour carry no extra Livewire component.
@@ -295,6 +298,13 @@ The `audience` JSON column may contain:
 ```
 
 Each present criterion must pass (any of its values). Roles use `hasAnyRole()` / `hasRole()` when your user model provides them (spatie/laravel-permission) and fall back to a `roles` attribute or relation; permissions go through Laravel's `Gate`, so plain policies work and nothing breaks when no permission package is installed.
+
+In the resource, roles are free text with suggestions from spatie/laravel-permission. When your roles are a backed enum, point the config at it and the field becomes a select of its cases (labelled through Filament's `HasLabel`, stored by value):
+
+```php
+// config/infinito-onboarding.php
+'role_enum' => App\Enums\Role::class,
+```
 
 #### Segments
 
@@ -320,11 +330,57 @@ Completions are stored per tenant (`Filament::getTenant()`), so a user sees a to
 
 Inside a tenant, authors only manage that tenant's own tours: the resource lists them, new and edited tours are saved under the current tenant, and record mode refuses keys belonging to another tenant. Tours for every tenant (no `tenant_id`) are managed from a panel without tenancy, in code (`Tour::define()`) or through `onboarding:import`.
 
+#### A database per tenant
+
+Apps that switch `database.default` to each tenant's own database during the request (stancl/tenancy, a custom connection switcher) need two settings, so every tenant reads the same tours from the central database while seen-state stays separate per tenant:
+
+```php
+// config/infinito-onboarding.php: where the onboarding tables live
+'connection' => 'central',
+
+// The panel's plugin: the tenant, when it is not a Filament tenant
+InfinitoOnboardingPlugin::make()
+    ->tenant(fn () => tenant()?->getTenantKey())
+```
+
+Run the migration once, against that connection. Without `->tenant()`, two users with the same id in different tenants would share one *seen* row.
+
+#### Targeting tenants from a central tour
+
+When tours are written once and shown in chosen tenants, keep authoring central and give the resource the tenants to pick from, one by one or in groups (by language, plan, region…):
+
+```php
+InfinitoOnboardingPlugin::make()
+    ->tenant(fn () => tenant()?->getTenantKey(), scopeAuthoring: false)
+    ->tenantOptions(fn () => Team::pluck('name', 'id'))
+    ->tenantGroups(fn () => [
+        'es' => ['label' => 'Spanish', 'tenants' => Team::where('lang', 'es')->pluck('id')],
+    ])
+```
+
+The audience section then shows **Tenants** and **Tenant groups** selects, stored as `audience.tenants` and `audience.tenant_groups`. A tour shows in a tenant that is listed or belongs to a listed group; with neither, it shows everywhere. Group membership is read when the tour resolves, so tenants created later join their group without editing the tour. From code: `Tour::define(…)->forTenants(3, 7)->forTenantGroups('es')`.
+
+`scopeAuthoring: false` lets an author working inside any tenant see and edit every tour, and saves new tours and record-mode drafts without a `tenant_id`; seen-state stays per tenant. Without it, authors inside a tenant only manage that tenant's own tours.
+
 ### Authorisation
 
 - The **overlay** shows to any authenticated panel user that the resolver selects.
 - The **resource**, **`?onboarding-preview`** and **record mode** are only available to users passing the plugin's `authorize()` closure. By default that is nobody.
 - Record mode and preview never persist seen-state.
+
+## Replaying a tour
+
+Completing or closing a tour marks it seen, so it does not start again. Users can replay the current page's guided tour from any button of yours that dispatches `infinito-onboarding:replay`:
+
+```blade
+@if (\Arzcode\InfinitoOnboarding\Livewire\TourOverlay::replayableTour())
+    <button type="button" x-data x-on:click="$dispatch('infinito-onboarding:replay')">
+        Repeat the tour
+    </button>
+@endif
+```
+
+`TourOverlay::replayableTour()` returns the tour the user could replay on this page (eligible in every way except seen-state; guided tours only, as changelogs reopen from the topbar trigger), so the entry can be hidden on pages without one. Call it while the page renders. A replay records events and seen-state like the first run.
 
 ## Events (browser)
 
@@ -349,10 +405,11 @@ See [CHANGELOG.md](CHANGELOG.md). Migrations are published, so run `php artisan 
 - **Unpublished / inactive / out of window**: check `published_at`, `is_active`, `starts_at`, `ends_at` in the resource. Preview with `?onboarding-preview=<key>` bypasses seen-state but *not* the target lookup, so it is the fastest way to check the page itself.
 - **Already seen**: completions are per user, tenant and version. Bump the version or use *Reset seen-state*.
 - **Route pattern**: it is matched against the request path (`admin/orders/12/edit`), not the route name. Use `admin/orders*`.
-- **Missing target**: the browser retries five times (100 → 800 ms) then skips the step and logs `target not found … (selector: …)` in the console. Add `->tourTarget()` to the component or fix the selector. Elements inside closed modals or inactive tabs are not visible (step preconditions are on the roadmap).
+- **Missing target**: the browser retries five times (100 → 800 ms) then skips the step and logs `target not found … (selector: …)` in the console. Add `->tourTarget()` to the component or fix the selector. Elements inside closed modals or inactive tabs are not visible: open them first with [step preconditions](#steps-inside-modals-and-tabs-preconditions).
 - **Livewire morph moved the element**: the popover re-anchors on `livewire:navigated`, morph hooks and resize. If it drifts, make sure the target element keeps a stable `data-tour` / `wire:key` so it survives the morph.
 - **No assets**: run `php artisan filament:assets` after installing or upgrading.
 - **Custom theme**: the popover uses Filament's CSS variables (`--primary-*`, `--gray-*`). Override `.driver-popover.io-popover` in your theme if needed.
+- **`NumberFormatter … is invalid` on the tours list**: Filament formats the bulk-selection count with the app locale, which fails when the locale is not a valid ICU locale (a custom dialect code). Set `'bulk_actions' => false` in `config/infinito-onboarding.php` to drop bulk delete and row selection from the tours and steps tables.
 
 ## Testing
 
@@ -367,26 +424,28 @@ npm run test:browser   # optional Playwright smoke tests of the bundle (see test
 
 ## Stability guarantees
 
-From `v1.0.0` the package follows [semantic versioning](https://semver.org/). The **public API** below only changes in a major release; anything else (internal classes, Blade views, CSS class names other than the `.io-*` hooks, the JavaScript internals) may change in a minor one.
+The package follows [semantic versioning](https://semver.org/). **Until `v1.0.0`**, a minor release (`0.1` → `0.2`) may contain breaking changes, listed in the changelog, and patch releases (`0.1.x`) never do. Composer's `^0.1` constraint does not install `0.2`.
 
-| Surface | Stable |
+**From `v1.0.0`**, the **public API** below will only change in a major release; anything else (internal classes, Blade views, CSS class names other than the `.io-*` hooks, the JavaScript internals) may change in a minor one.
+
+| Surface | Stable from 1.0 |
 |---|---|
-| Plugin options | `enabled()`, `authorize()`, `resource()`, `navigationGroup()`, `navigationSort()`, `topbarTrigger()`, `segment()` / `segments()` |
+| Plugin options | `enabled()`, `authorize()`, `resource()`, `navigationGroup()`, `navigationSort()`, `topbarTrigger()`, `segment()` / `segments()`, `tenant()`, `tenantOptions()`, `tenantGroups()` |
 | Targeting | `->tourTarget('key')` and the `data-tour` attribute it renders |
 | Data | The published migrations and the models `Tour`, `TourStep`, `TourCompletion`, `TourEvent` with their documented columns and enums |
-| Resolver rule | The seven conditions listed above and the audience JSON keys `roles`, `permissions`, `users`, `segments` |
+| Resolver rule | The seven conditions listed above and the audience JSON keys `roles`, `permissions`, `users`, `segments`, `tenants`, `tenant_groups` |
 | Code-first | `Tour::define()` and every `TourDefinition` method documented in this README |
 | Interchange | The JSON format (`format: 1`) written by `onboarding:export` and read by `onboarding:import` |
 | Commands | `infinito-onboarding:install`, `infinito-onboarding:uninstall`, `onboarding:export`, `onboarding:import`, `onboarding:prune-events`, `onboarding:forget-user` and their documented options |
 | Query flags | `?onboarding-preview`, `?onboarding-record` (names configurable) |
-| Browser events | `infinito-onboarding:step`, `completed`, `dismissed`, `hint-dismissed` and their `detail` keys |
+| Browser events | `infinito-onboarding:step`, `completed`, `dismissed`, `hint-dismissed` and their `detail` keys, and the `infinito-onboarding:replay` event the overlay listens for |
 | Config keys | Everything in `config/infinito-onboarding.php` |
 
-Supported Filament, Livewire, Laravel and PHP versions are listed in the compatibility table; a new major of any of them may require a new major of this package. Deprecations are announced one minor release ahead in the changelog.
+Supported Filament, Livewire, Laravel and PHP versions are listed in the compatibility table; a new major of any of them may require a new major of this package. From `v1.0.0`, deprecations are announced one minor release ahead in the changelog.
 
 ## Roadmap
 
-Everything from the original roadmap has shipped in 1.0. Ideas for later: per-step conditions (show a step only when an element is visible), scheduling by user cohort (signup date), and a Livewire Volt-friendly component for non-Filament Livewire apps. Open a discussion if you need one of them.
+Ideas for later: per-step conditions (show a step only when an element is visible), scheduling by user cohort (signup date), and a Livewire Volt-friendly component for non-Filament Livewire apps. Open a discussion if you need one of them.
 
 ## Credits
 
@@ -395,4 +454,4 @@ Everything from the original roadmap has shipped in 1.0. Ideas for later: per-st
 
 ## License
 
-MIT. See [LICENSE.md](LICENSE.md).
+MIT. See [LICENSE.md](LICENSE.md). The compiled assets include Driver.js, also MIT: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
