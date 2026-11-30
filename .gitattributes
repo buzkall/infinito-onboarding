@@ -7,6 +7,7 @@
 /docs               export-ignore
 /tests              export-ignore
 /workbench          export-ignore
+/CHANGELOG.md       export-ignore
 /CLAUDE.md          export-ignore
 /CONTRIBUTING.md    export-ignore
 /install_uninstall_pkgs.md export-ignore

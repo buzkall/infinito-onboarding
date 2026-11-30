@@ -390,7 +390,7 @@ The overlay dispatches `infinito-onboarding:step`, `infinito-onboarding:complete
 
 | Package | Version |
 |---|---|
-| PHP | 8.3, 8.4 |
+| PHP | 8.3, 8.4, 8.5 |
 | Laravel | 12, 13 |
 | Filament | 5.x |
 | Livewire | 4.x |
