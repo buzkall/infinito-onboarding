@@ -349,7 +349,11 @@ describe('role enum', function (): void {
         config()->set('infinito-onboarding.role_enum', $enum);
 
         expect(TourResource::roleEnumOptions())->toBe([]);
-    })->with([User::class, 'App\Missing\Role']);
+    })->with([
+        // named: Pest 4 calls an unnamed [class, string] pair as a static method
+        'not an enum' => User::class,
+        'missing class' => 'App\Missing\Role',
+    ]);
 
     it('picks roles from a select when an enum is configured', function (): void {
         config()->set('infinito-onboarding.role_enum', Role::class);
