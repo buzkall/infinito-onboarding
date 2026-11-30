@@ -12,6 +12,6 @@
         "playwright": "^1.63.0"
     },
     "dependencies": {
-        "driver.js": "^1.8.0"
+        "driver.js": "^1.14.0"
     }
 }

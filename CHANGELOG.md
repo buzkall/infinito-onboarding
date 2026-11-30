@@ -2,7 +2,17 @@
 
 All notable changes to `arzcode/infinito-onboarding` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/). Until 1.0.0, minor releases may contain breaking changes.
 
-## [Unreleased]
+## [0.1.1] - 2026-11-30
+
+Run `php artisan filament:assets` after upgrading.
+
+### Changed
+
+- Updated the bundled Driver.js from 1.8 to 1.14.
+
+### Fixed
+
+- Pressing Enter when a tour opened closed it and marked it as dismissed, because the close button had the focus. The Next button now has it, so Enter moves to the next step.
 
 ## [0.1.0] - 2026-11-30
 
@@ -56,5 +66,6 @@ If you installed the package from `main` before this release: its seven migratio
 - With tenant-scoped authoring (the default), authors inside a tenant only manage that tenant's tours, and preview by key ignores other tenants' tours.
 - Analytics events reported by the browser are rate limited per user and tour (`analytics.max_events_per_minute`, default 60).
 
-[Unreleased]: https://github.com/buzkall/infinito-onboarding/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/buzkall/infinito-onboarding/releases/tag/v0.1.0
+[Unreleased]: https://github.com/buzkall/infinito-onboarding/compare/0.1.0...HEAD
+[0.1.1]: https://github.com/buzkall/infinito-onboarding/releases/tag/0.1.1
+[0.1.0]: https://github.com/buzkall/infinito-onboarding/releases/tag/0.1.0

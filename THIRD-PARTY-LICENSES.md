@@ -2,9 +2,9 @@
 
 The compiled assets in `resources/dist` include the following software.
 
-## Driver.js 1.8.0
+## Driver.js 1.14.0
 
-<https://github.com/kamranahmedse/driver.js>
+<https://github.com/nilbuild/driver.js>
 
 ```text
 The MIT License

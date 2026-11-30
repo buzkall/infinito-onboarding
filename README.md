@@ -394,7 +394,7 @@ The overlay dispatches `infinito-onboarding:step`, `infinito-onboarding:complete
 | Laravel | 12, 13 |
 | Filament | 5.x |
 | Livewire | 4.x |
-| Driver.js | 1.8 (bundled) |
+| Driver.js | 1.14 (bundled) |
 
 ### Upgrading
 
