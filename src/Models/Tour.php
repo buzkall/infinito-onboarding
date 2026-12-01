@@ -6,6 +6,7 @@ use Arzcode\InfinitoOnboarding\Concerns\HasTranslatedContent;
 use Arzcode\InfinitoOnboarding\Concerns\UsesOnboardingConnection;
 use Arzcode\InfinitoOnboarding\Database\Factories\TourFactory;
 use Arzcode\InfinitoOnboarding\Enums\TourMode;
+use Arzcode\InfinitoOnboarding\Livewire\TourOverlay;
 use Arzcode\InfinitoOnboarding\Support\TourDefinition;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
@@ -270,7 +271,7 @@ class Tour extends Model
     {
         $parameter = config()->string('infinito-onboarding.query_parameters.preview', 'onboarding-preview');
 
-        return static::pageUrlWith($this->getPagePath(), $parameter, $this->key);
+        return $this->pageUrlWith($this->getPagePath(), $parameter);
     }
 
     /**
@@ -281,7 +282,7 @@ class Tour extends Model
     {
         $parameter = config()->string('infinito-onboarding.query_parameters.record', 'onboarding-record');
 
-        return static::pageUrlWith($path ?? $this->getPagePath(), $parameter, $this->key);
+        return $this->pageUrlWith($path ?? $this->getPagePath(), $parameter);
     }
 
     /**
@@ -328,11 +329,11 @@ class Tour extends Model
         return trim($input, '/');
     }
 
-    protected static function pageUrlWith(string $path, string $parameter, string $value): string
+    protected function pageUrlWith(string $path, string $parameter): string
     {
-        $url = url($path);
+        $url = TourOverlay::plugin()?->getPageUrl($path, $this) ?? url($path);
 
-        return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query([$parameter => $value]);
+        return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query([$parameter => $this->key]);
     }
 
     public function isChangelog(): bool

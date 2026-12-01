@@ -11,8 +11,8 @@ use Illuminate\Support\Str;
  *
  * Defined in `config('infinito-onboarding.segments')` or through
  * `InfinitoOnboardingPlugin::make()->segment('beta', …)`. A segment is either
- * an array of audience criteria (`roles`, `permissions`, `users`) or a
- * callable receiving the user and returning a bool. Tours reference them
+ * an array of audience criteria (`roles`, `exclude_roles`, `permissions`,
+ * `users`) or a callable receiving the user and returning a bool. Tours reference them
  * through `audience.segments`.
  */
 class Segments

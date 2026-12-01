@@ -106,3 +106,9 @@ it('joins multiple route patterns', function (): void {
     expect(Tour::define('x')->route('admin/orders', 'admin/customers/*')->getAttributes()['route_pattern'])
         ->toBe('admin/orders,admin/customers/*');
 });
+
+it('stores excluded roles next to the included ones', function (): void {
+    $tour = Tour::define('staff')->roles('teacher')->exceptRoles(['student'])->step('a', 'A')->save();
+
+    expect($tour->audience)->toBe(['roles' => ['teacher'], 'exclude_roles' => ['student']]);
+});

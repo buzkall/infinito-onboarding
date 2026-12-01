@@ -163,6 +163,123 @@ describe('Livewire component', function (): void {
         expect($tour->steps()->count())->toBe(0);
     });
 
+    it('loads and saves the default locale, whatever the current one', function (): void {
+        config()->set('infinito-onboarding.locales', ['en', 'es']);
+        app()->setLocale('es');
+        $translations = ['es' => ['title' => 'Exportar', 'body' => '<p>Cuerpo</p>']];
+        $tour = Tour::factory()->create();
+        TourStep::factory()->for($tour)->untargeted()->create(['title' => 'Export', 'body' => '<p>Body</p>', 'translations' => $translations]);
+        $this->actingAs($this->author);
+
+        $component = Livewire::test(TourRecorder::class, ['tourId' => $tour->id]);
+        $loaded = $component->viewData('steps');
+
+        expect($loaded[0])->toMatchArray(['title' => 'Export', 'body' => '<p>Body</p>']);
+
+        $saved = $component->instance()->saveSteps($loaded);
+
+        expect($saved[0])->toMatchArray(['title' => 'Export', 'body' => '<p>Body</p>'])
+            ->and($tour->steps()->sole())
+            ->title->toBe('Export')
+            ->body->toBe('<p>Body</p>')
+            ->translations->toBe($translations);
+    });
+
+    it('keeps an empty default body empty when only its translation is filled', function (): void {
+        config()->set('infinito-onboarding.locales', ['en', 'es']);
+        app()->setLocale('es');
+        $tour = Tour::factory()->create();
+        TourStep::factory()->for($tour)->untargeted()->create(['body' => null, 'translations' => ['es' => ['body' => '<p>Cuerpo</p>']]]);
+        $this->actingAs($this->author);
+
+        expect(Livewire::test(TourRecorder::class, ['tourId' => $tour->id])->viewData('steps')[0]['body'])->toBeNull();
+    });
+
+    describe('with a recorder locale', function (): void {
+        beforeEach(function (): void {
+            config()->set('infinito-onboarding.locales', ['en', 'es']);
+            $this->tour = Tour::factory()->create();
+            $this->plugin = Filament::getPanel('admin')->getPlugin('infinito-onboarding');
+            $this->plugin->recorderLocale(fn (): string => 'es');
+            $this->actingAs($this->author);
+        });
+
+        afterEach(fn () => $this->plugin->recorderLocale(null));
+
+        it('loads and saves that locale, whatever the current one', function (): void {
+            TourStep::factory()->for($this->tour)->untargeted()->create(['title' => 'Export', 'body' => '<p>Body</p>', 'translations' => ['es' => ['title' => 'Exportar', 'body' => '<p>Cuerpo</p>']]]);
+
+            $component = Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id]);
+            $steps = $component->viewData('steps');
+
+            expect($steps[0])->toMatchArray(['title' => 'Exportar', 'body' => '<p>Cuerpo</p>']);
+
+            $saved = $component->instance()->saveSteps([[...$steps[0], 'title' => 'Descargar']]);
+
+            expect($saved[0]['title'])->toBe('Descargar')
+                ->and($this->tour->steps()->sole())
+                ->title->toBe('Export')
+                ->body->toBe('<p>Body</p>')
+                ->translations->toBe(['es' => ['title' => 'Descargar', 'body' => '<p>Cuerpo</p>']]);
+        });
+
+        it('does not save the default text shown for a missing translation', function (): void {
+            TourStep::factory()->for($this->tour)->untargeted()->create(['title' => 'Export', 'body' => '<p>Body</p>']);
+
+            $component = Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id]);
+            $steps = $component->viewData('steps');
+            $component->instance()->saveSteps([[...$steps[0], 'title' => 'Exportar']]);
+
+            expect($steps[0]['title'])->toBe('Export')
+                ->and($this->tour->steps()->sole())
+                ->title->toBe('Export')
+                ->translations->toBe(['es' => ['title' => 'Exportar']]);
+        });
+
+        it('also fills the default locale of a new step', function (): void {
+            Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id])
+                ->call('saveSteps', [['title' => 'Exportar', 'body' => '<p>Cuerpo</p>', 'target_type' => 'none']])
+                ->assertHasNoErrors();
+
+            expect($this->tour->steps()->sole())
+                ->title->toBe('Exportar')
+                ->body->toBe('<p>Cuerpo</p>')
+                ->translations->toBe(['es' => ['title' => 'Exportar', 'body' => '<p>Cuerpo</p>']]);
+        });
+
+        it('keeps saving the locale it was opened in', function (): void {
+            $step = TourStep::factory()->for($this->tour)->untargeted()->create(['title' => 'Export']);
+            $component = Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id]);
+
+            $this->plugin->recorderLocale(fn (): string => 'en');
+            $component->call('saveSteps', [['id' => $step->id, 'title' => 'Exportar', 'target_type' => 'none']]);
+
+            expect($step->refresh())
+                ->title->toBe('Export')
+                ->translated('title', 'es')->toBe('Exportar');
+        });
+
+        it('shows its labels in that locale and leaves the page in its own', function (): void {
+            $labels = Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id])->viewData('labels');
+
+            expect($labels['save'])->toBe(__('infinito-onboarding::onboarding.recorder.save', locale: 'es'))
+                ->not->toBe(__('infinito-onboarding::onboarding.recorder.save'))
+                ->and(app('translator')->getLocale())->toBe('en');
+        });
+
+        it('uses the default locale when that one is not configured', function (): void {
+            $this->plugin->recorderLocale(fn (): string => 'de');
+            $step = TourStep::factory()->for($this->tour)->untargeted()->create(['title' => 'Export']);
+
+            Livewire::test(TourRecorder::class, ['tourId' => $this->tour->id])
+                ->call('saveSteps', [['id' => $step->id, 'title' => 'Download', 'target_type' => 'none']]);
+
+            expect($step->refresh())
+                ->title->toBe('Download')
+                ->translations->toBeNull();
+        });
+    });
+
     it('renders the existing steps and labels into the Alpine payload', function (): void {
         $tour = Tour::factory()->create(['key' => 'orders']);
         TourStep::factory()->for($tour)->create(['title' => 'Existing step']);

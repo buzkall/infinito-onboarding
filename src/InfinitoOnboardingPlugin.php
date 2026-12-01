@@ -8,6 +8,7 @@ use Arzcode\InfinitoOnboarding\Livewire\TourOverlay;
 use Arzcode\InfinitoOnboarding\Livewire\TourRecorder;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Support\Cast;
+use Arzcode\InfinitoOnboarding\Support\Locales;
 use Arzcode\InfinitoOnboarding\Support\Segments;
 use Arzcode\InfinitoOnboarding\Support\TenantTargets;
 use Closure;
@@ -41,6 +42,10 @@ class InfinitoOnboardingPlugin implements Plugin
     protected bool|Closure $hasTopbarTrigger = false;
 
     protected string $topbarTriggerHook = PanelsRenderHook::GLOBAL_SEARCH_AFTER;
+
+    protected ?Closure $pageUrlUsing = null;
+
+    protected ?Closure $recorderLocaleUsing = null;
 
     protected ?Closure $tenantUsing = null;
 
@@ -240,6 +245,56 @@ class InfinitoOnboardingPlugin implements Plugin
     public function hasTopbarTrigger(): bool
     {
         return (bool) $this->evaluate($this->hasTopbarTrigger);
+    }
+
+    /**
+     * Build the URL the Preview and Record actions open for a page path, when
+     * the page is on another host than the panel tours are managed in, e.g. a
+     * tenant subdomain: `->pageUrl(fn (string $path) => "https://acme.app.test/{$path}")`.
+     * The closure receives `$path` and `$tour`; return null for the default URL.
+     * The user must also pass the authorize() closure of the panel it opens.
+     */
+    public function pageUrl(?Closure $callback): static
+    {
+        $this->pageUrlUsing = $callback;
+
+        return $this;
+    }
+
+    public function getPageUrl(string $path, Tour $tour): string
+    {
+        $url = $this->pageUrlUsing instanceof Closure
+            ? Cast::string($this->evaluate($this->pageUrlUsing, ['path' => $path, 'tour' => $tour]))
+            : null;
+
+        return filled($url) ? $url : url($path);
+    }
+
+    /**
+     * The locale record mode shows its interface and edits the steps in, e.g.
+     * the author's: `->recorderLocale(fn (User $user) => $user->locale)`. The
+     * closure receives the authenticated user. Without it, or when it returns
+     * a locale missing from the `locales` config, record mode edits the
+     * default locale and its interface follows the page.
+     */
+    public function recorderLocale(?Closure $callback): static
+    {
+        $this->recorderLocaleUsing = $callback;
+
+        return $this;
+    }
+
+    public function getRecorderLocale(): ?string
+    {
+        if (! $this->recorderLocaleUsing instanceof Closure) {
+            return null;
+        }
+
+        $locale = Cast::string($this->evaluate($this->recorderLocaleUsing, [
+            'user' => Filament::auth()->user(),
+        ]));
+
+        return in_array($locale, Locales::all(), true) ? $locale : null;
     }
 
     /**

@@ -187,6 +187,7 @@ class TourResolver
      *
      *  - `roles`:       any of these role names (spatie/laravel-permission's
      *                   hasAnyRole()/hasRole(), or a `roles` attribute / relation)
+     *  - `exclude_roles`: none of these role names; wins over `roles`
      *  - `permissions`: any of these permissions / abilities, checked through
      *                   the Gate so any permission package (or plain policies) work
      *  - `users`:       any of these user identifiers
@@ -221,19 +222,24 @@ class TourResolver
     }
 
     /**
-     * Evaluate plain criteria (`roles`, `permissions`, `users`): every present
-     * criterion must be satisfied, each by any of its values. Also used for
-     * array-defined segments.
+     * Evaluate plain criteria (`roles`, `exclude_roles`, `permissions`,
+     * `users`): every present criterion must be satisfied, each by any of its
+     * values (`exclude_roles` by none). Also used for array-defined segments.
      *
      * @param  array<string, mixed>  $criteria
      */
     public function passesCriteria(array $criteria, Authenticatable $user): bool
     {
         $roles = $this->normaliseList(Arr::get($criteria, 'roles'));
+        $excludedRoles = $this->normaliseList(Arr::get($criteria, 'exclude_roles'));
         $permissions = $this->normaliseList(Arr::get($criteria, 'permissions'));
         $users = $this->normaliseList(Arr::get($criteria, 'users'));
 
         if ($roles !== [] && ! $this->userHasAnyRole($user, $roles)) {
+            return false;
+        }
+
+        if ($excludedRoles !== [] && $this->userHasAnyRole($user, $excludedRoles)) {
             return false;
         }
 

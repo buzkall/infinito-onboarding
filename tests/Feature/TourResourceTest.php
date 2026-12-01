@@ -19,6 +19,8 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Panel;
+use Filament\PanelRegistry;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -135,6 +137,30 @@ it('falls back to the panel root for tours without a route pattern', function ()
     $tour = Tour::factory()->create(['key' => 'everywhere']);
 
     expect($tour->getPreviewUrl())->toBe(url('admin') . '?onboarding-preview=everywhere');
+});
+
+describe('page URL', function (): void {
+    beforeEach(function (): void {
+        $this->usePageUrl = function (?Closure $callback): void {
+            Filament::setCurrentPanel(
+                Panel::make()->id('central')->path('central')->plugin(InfinitoOnboardingPlugin::make()->pageUrl($callback)),
+            );
+        };
+        $this->tour = Tour::factory()->forRoute('teacher/configuration')->create(['key' => 'config']);
+    });
+
+    it('opens preview and record mode on the host the plugin returns', function (): void {
+        ($this->usePageUrl)(fn (string $path, Tour $tour): string => "https://center.test/{$path}?tour={$tour->id}");
+
+        expect($this->tour->getRecordUrl())->toBe("https://center.test/teacher/configuration?tour={$this->tour->id}&onboarding-record=config")
+            ->and($this->tour->getPreviewUrl())->toBe("https://center.test/teacher/configuration?tour={$this->tour->id}&onboarding-preview=config");
+    });
+
+    it('keeps the default URL when the plugin returns null', function (): void {
+        ($this->usePageUrl)(fn (): null => null);
+
+        expect($this->tour->getRecordUrl())->toBe(url('teacher/configuration') . '?onboarding-record=config');
+    });
 });
 
 describe('record mode actions', function (): void {
@@ -306,6 +332,21 @@ it('suggests the panel routes as wildcard patterns', function (): void {
         ->and(PanelRoutes::patternsFor(null))->toBe([]);
 });
 
+it('suggests routes from every panel with the plugin, current panel first', function (): void {
+    Route::get('classroom/configuration', fn (): string => '');
+    Route::get('backoffice/reports', fn (): string => '');
+    // the facade only registers panels before the registry is first resolved
+    app(PanelRegistry::class)->register(Panel::make()->id('classroom')->path('classroom')->plugin(InfinitoOnboardingPlugin::make()));
+    app(PanelRegistry::class)->register(Panel::make()->id('backoffice')->path('backoffice'));
+    Filament::setCurrentPanel(Filament::getPanel('classroom'));
+
+    $patterns = PanelRoutes::patterns();
+
+    expect($patterns[0])->toBe('classroom/configuration')
+        ->and($patterns)->toContain('admin/onboarding-tours')
+        ->and($patterns)->not->toContain('backoffice/reports');
+});
+
 it('strips empty audience criteria and handles the publish toggle when saving', function (): void {
     expect(TourResource::mutateFormData(['is_published' => false, 'published_at' => '2026-01-01', 'audience' => ['roles' => [], 'permissions' => ['']]]))
         ->toMatchArray(['published_at' => null, 'audience' => null])
@@ -366,6 +407,18 @@ describe('role enum', function (): void {
             ->assertHasNoFormErrors();
 
         expect(Tour::query()->where('key', 'roles')->first()?->audience)->toBe(['roles' => ['teacher']]);
+    });
+
+    it('saves excluded roles from a select when an enum is configured', function (): void {
+        config()->set('infinito-onboarding.role_enum', Role::class);
+        $this->actingAs($this->author);
+
+        Livewire::test(CreateTour::class)
+            ->fillForm(['name' => 'Roles', 'key' => 'roles', 'mode' => TourMode::Tour, 'version' => '1', 'audience' => ['exclude_roles' => ['teacher']]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(Tour::query()->where('key', 'roles')->first()?->audience)->toBe(['exclude_roles' => ['teacher']]);
     });
 
     it('keeps free text roles without an enum', function (): void {

@@ -87,6 +87,8 @@ Only this package is touched: other plugins in the same `->plugins([...])` array
 | `resource(bool\|Closure, ?string $class)` | `false` | Registers `TourResource` (pass a subclass to customise it). |
 | `navigationGroup()` / `navigationSort()` | `null` | Placement of the resource in the sidebar. |
 | `topbarTrigger(bool\|Closure, string $hook)` | `false` | Renders the "What's new" changelog button (hook defaults to `GLOBAL_SEARCH_AFTER`). |
+| `recorderLocale(Closure)` | the default locale | The locale record mode shows its interface and edits the steps in. Receives `$user`. Without it, the interface follows the page. |
+| `pageUrl(Closure)` | the current host | Builds the URL **Preview** and **Record steps** open, when tours run on another host (see [Tours on another host](#tours-on-another-host)). |
 | `segment(string, array\|Closure)` / `segments(array)` | none | Registers reusable audiences (see [Segments](#segments)). |
 | `tenant(?Closure, bool $scopeAuthoring = true)` | Filament's tenant | Resolves the tenant id in apps without Filament tenancy. `scopeAuthoring: false` keeps authoring central (see [Multi-tenancy](#multi-tenancy)). |
 | `tenantOptions(Closure)` / `tenantGroups(Closure)` | none | Tenants and groups of tenants a tour can be targeted at. |
@@ -247,7 +249,7 @@ Set the locales you author in; the first one is the default and is stored in the
 'locale_labels' => ['es' => 'Español'],
 ```
 
-The tour and step forms then show one tab per locale: the default locale's tab holds the base fields (name, description; step title, body) and every other tab its translation, so one tour serves every language. Record mode writes the default locale; fill the others from each step's edit form. At runtime the overlay uses the current app locale, then `fallback_locale` (defaults to the app's), then the default. No translation package is required; the builder and the JSON format carry translations too:
+The tour and step forms then show one tab per locale: the default locale's tab holds the base fields (name, description; step title, body) and every other tab its translation, so one tour serves every language. Record mode edits the default locale, whatever the current one, or the one returned by `->recorderLocale()`, e.g. the author's: `->recorderLocale(fn (User $user) => $user->locale)`. A step recorded in another locale also gets its text in the default one, until you translate it. Fill the other locales from each step's edit form. At runtime the overlay uses the current app locale, then `fallback_locale` (defaults to the app's), then the default. No translation package is required; the builder and the JSON format carry translations too:
 
 ```php
 Tour::define('q3')
@@ -294,10 +296,10 @@ Nothing at all is rendered when no tour resolves, so pages without a tour carry 
 The `audience` JSON column may contain:
 
 ```json
-{ "roles": ["admin"], "permissions": ["export orders"], "users": [1, 2] }
+{ "roles": ["admin"], "exclude_roles": ["student"], "permissions": ["export orders"], "users": [1, 2] }
 ```
 
-Each present criterion must pass (any of its values). Roles use `hasAnyRole()` / `hasRole()` when your user model provides them (spatie/laravel-permission) and fall back to a `roles` attribute or relation; permissions go through Laravel's `Gate`, so plain policies work and nothing breaks when no permission package is installed.
+Each present criterion must pass (any of its values). Users with any role in `exclude_roles` (`->exceptRoles()` on the builder) never see the tour, even if they also have one of its `roles`. To show a tour to a single role, `roles` is enough; use `exclude_roles` for "everyone except". Roles use `hasAnyRole()` / `hasRole()` when your user model provides them (spatie/laravel-permission) and fall back to a `roles` attribute or relation; permissions go through Laravel's `Gate`, so plain policies work and nothing breaks when no permission package is installed.
 
 In the resource, roles are free text with suggestions from spatie/laravel-permission. When your roles are a backed enum, point the config at it and the field becomes a select of its cases (labelled through Filament's `HasLabel`, stored by value):
 
@@ -361,6 +363,24 @@ InfinitoOnboardingPlugin::make()
 The audience section then shows **Tenants** and **Tenant groups** selects, stored as `audience.tenants` and `audience.tenant_groups`. A tour shows in a tenant that is listed or belongs to a listed group; with neither, it shows everywhere. Group membership is read when the tour resolves, so tenants created later join their group without editing the tour. From code: `Tour::define(…)->forTenants(3, 7)->forTenantGroups('es')`.
 
 `scopeAuthoring: false` lets an author working inside any tenant see and edit every tour, and saves new tours and record-mode drafts without a `tenant_id`; seen-state stays per tenant. Without it, authors inside a tenant only manage that tenant's own tours.
+
+### Tours on another host
+
+**Preview** and **Record steps** open the tour's page on the host you are on. When tours are managed on one host and run on another (a central admin panel, with a panel on each tenant's subdomain), build that URL on the plugin of the panel where you manage them:
+
+```php
+InfinitoOnboardingPlugin::make()
+    ->resource()
+    ->pageUrl(function (string $path, Tour $tour): ?string {
+        $domain = Team::first()?->domain;    // the tenant to record on, e.g. https://acme.app.test
+
+        return $domain ? "{$domain}/{$path}" : null;
+    })
+```
+
+The closure receives the page path and the tour, and returns the full URL without the preview or record flag; return `null` for the default. You must be signed in on that host, and pass the `authorize()` closure of **the panel the page belongs to**: it receives that panel's user, so if the panels use different guards, allow the right users there too. Otherwise the page opens without the recorder.
+
+The route pattern field suggests the pages of every panel that registers the plugin.
 
 ### Authorisation
 
@@ -430,10 +450,10 @@ The package follows [semantic versioning](https://semver.org/). **Until `v1.0.0`
 
 | Surface | Stable from 1.0 |
 |---|---|
-| Plugin options | `enabled()`, `authorize()`, `resource()`, `navigationGroup()`, `navigationSort()`, `topbarTrigger()`, `segment()` / `segments()`, `tenant()`, `tenantOptions()`, `tenantGroups()` |
+| Plugin options | `enabled()`, `authorize()`, `resource()`, `navigationGroup()`, `navigationSort()`, `topbarTrigger()`, `segment()` / `segments()`, `pageUrl()`, `recorderLocale()`, `tenant()`, `tenantOptions()`, `tenantGroups()` |
 | Targeting | `->tourTarget('key')` and the `data-tour` attribute it renders |
 | Data | The published migrations and the models `Tour`, `TourStep`, `TourCompletion`, `TourEvent` with their documented columns and enums |
-| Resolver rule | The seven conditions listed above and the audience JSON keys `roles`, `permissions`, `users`, `segments`, `tenants`, `tenant_groups` |
+| Resolver rule | The seven conditions listed above and the audience JSON keys `roles`, `exclude_roles`, `permissions`, `users`, `segments`, `tenants`, `tenant_groups` |
 | Code-first | `Tour::define()` and every `TourDefinition` method documented in this README |
 | Interchange | The JSON format (`format: 1`) written by `onboarding:export` and read by `onboarding:import` |
 | Commands | `infinito-onboarding:install`, `infinito-onboarding:uninstall`, `onboarding:export`, `onboarding:import`, `onboarding:prune-events`, `onboarding:forget-user` and their documented options |

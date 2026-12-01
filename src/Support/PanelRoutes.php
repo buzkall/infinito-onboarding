@@ -2,6 +2,7 @@
 
 namespace Arzcode\InfinitoOnboarding\Support;
 
+use Filament\Facades\Filament;
 use Filament\Panel;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Route as Router;
@@ -13,6 +14,26 @@ use Illuminate\Support\Str;
  */
 class PanelRoutes
 {
+    /**
+     * Patterns of every panel that registers the plugin, since a tour managed
+     * in one panel can run in another. The current panel's come first.
+     *
+     * @return list<string>
+     */
+    public static function patterns(): array
+    {
+        $current = Filament::getCurrentPanel();
+
+        $patterns = collect(Filament::getPanels())
+            ->filter(fn (Panel $panel): bool => $panel->hasPlugin('infinito-onboarding'))
+            ->sortBy(fn (Panel $panel): int => $panel->getId() === $current?->getId() ? 0 : 1)
+            ->flatMap(fn (Panel $panel): array => static::patternsFor($panel))
+            ->unique()
+            ->all();
+
+        return array_values($patterns);
+    }
+
     /**
      * @return array<int, string>
      */

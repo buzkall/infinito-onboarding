@@ -48,6 +48,8 @@ return [
             'ends_at' => 'Acaba el',
             'sort' => 'Ordre',
             'audience_roles' => 'Rols',
+            'audience_exclude_roles' => 'Rols exclosos',
+            'audience_exclude_roles_help' => 'Els usuaris amb algun d\'aquests rols no veuen mai el tour, encara que també tinguin un rol inclòs.',
             'audience_permissions' => 'Permisos',
             'audience_segments' => 'Segments',
             'audience_segments_help' => 'Audiències reutilitzables definides a la configuració o al plugin; l\'usuari ha de pertànyer almenys a una.',

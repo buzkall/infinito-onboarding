@@ -95,6 +95,56 @@ describe('resource', function (): void {
             ->and($step->getBeforeActions()[0])->toMatchArray(['type' => 'click', 'target_type' => 'data_tour', 'target' => 'open-settings', 'timeout' => 1000])
             ->and($step->getBeforeActions()[1])->toMatchArray(['type' => 'wait', 'target_type' => 'css', 'target' => '#settings .body', 'timeout' => 4000]);
     });
+
+    describe('editing a recorded step', function (): void {
+        beforeEach(function (): void {
+            Filament::setCurrentPanel(Filament::getPanel('admin'));
+            $this->actingAs(User::factory()->create(['roles' => ['tour-author']]));
+            $this->step = TourStep::factory()->for(Tour::factory())->create([
+                'target_type' => TargetType::Css,
+                'target' => '#filters',
+                'extra' => [
+                    'score' => 'green',
+                    'strategy' => 'id',
+                    'custom' => 'kept',
+                    'advance_on_click' => false,
+                    'before' => [['type' => 'click', 'target_type' => 'data_tour', 'target' => 'open-settings', 'timeout' => 1000]],
+                ],
+            ]);
+            $this->edit = fn (array $data) => Livewire::test(StepsRelationManager::class, ['ownerRecord' => $this->step->tour, 'pageClass' => EditTour::class])
+                ->callTableAction('edit', $this->step, data: $data)
+                ->assertHasNoTableActionErrors();
+        });
+
+        it('keeps the extra values the form does not show', function (): void {
+            ($this->edit)(['title' => 'Renamed']);
+
+            expect($this->step->refresh()->title)->toBe('Renamed')
+                ->and($this->step->extra)->toMatchArray(['score' => 'green', 'strategy' => 'id', 'custom' => 'kept'])
+                ->and($this->step->getBeforeActions())->toHaveCount(1);
+        });
+
+        it('saves the extra values the form does show', function (): void {
+            ($this->edit)(['extra' => ['advance_on_click' => true, 'before' => []]]);
+
+            expect($this->step->refresh()->advancesOnClick())->toBeTrue()
+                ->and($this->step->getBeforeActions())->toBe([])
+                ->and($this->step->extra)->toMatchArray(['score' => 'green', 'strategy' => 'id', 'custom' => 'kept']);
+        });
+
+        it('drops the recorded score and strategy when the target changes', function (array $data): void {
+            ($this->edit)($data);
+
+            expect($this->step->refresh()->extra)
+                ->toHaveKey('custom', 'kept')
+                ->not->toHaveKeys(['score'])
+                ->not->toHaveKeys(['strategy']);
+        })->with([
+            'target' => [['target' => 'main > div:nth-of-type(3)']],
+            'target type' => [['target_type' => TargetType::DataTour->value]],
+            'no target' => [['target_type' => TargetType::None->value]],
+        ]);
+    });
 });
 
 describe('recorder', function (): void {

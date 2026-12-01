@@ -48,6 +48,8 @@ return [
             'ends_at' => 'Ends at',
             'sort' => 'Sort',
             'audience_roles' => 'Roles',
+            'audience_exclude_roles' => 'Excluded roles',
+            'audience_exclude_roles_help' => 'Users with any of these roles never see the tour, even if they also have an included role.',
             'audience_permissions' => 'Permissions',
             'audience_segments' => 'Segments',
             'audience_segments_help' => 'Reusable audiences defined in the config or the plugin; the user must belong to at least one.',

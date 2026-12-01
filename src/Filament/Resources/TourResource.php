@@ -142,7 +142,7 @@ class TourResource extends Resource
                             ->label(__('infinito-onboarding::onboarding.resource.fields.route_pattern'))
                             ->helperText(__('infinito-onboarding::onboarding.resource.fields.route_pattern_help'))
                             ->placeholder('admin/orders*')
-                            ->datalist(fn (): array => PanelRoutes::patternsFor(Filament::getCurrentPanel()))
+                            ->datalist(fn (): array => PanelRoutes::patterns())
                             ->maxLength(255)
                             ->columnSpanFull(),
                     ]),
@@ -199,7 +199,11 @@ class TourResource extends Resource
                     ->columnSpanFull()
                     ->columns(4)
                     ->schema([
-                        static::roleField(),
+                        static::roleField('audience.roles')
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles')),
+                        static::roleField('audience.exclude_roles')
+                            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_exclude_roles'))
+                            ->helperText(__('infinito-onboarding::onboarding.resource.fields.audience_exclude_roles_help')),
                         TagsInput::make('audience.permissions')
                             ->label(__('infinito-onboarding::onboarding.resource.fields.audience_permissions'))
                             ->placeholder('export orders'),
@@ -527,19 +531,17 @@ class TourResource extends Resource
      * A select of the configured role enum's cases, or free text with
      * suggestions from spatie/laravel-permission when there is no enum.
      */
-    protected static function roleField(): Select|TagsInput
+    protected static function roleField(string $name): Select|TagsInput
     {
         $options = static::roleEnumOptions();
 
         if ($options !== []) {
-            return Select::make('audience.roles')
-                ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles'))
+            return Select::make($name)
                 ->multiple()
                 ->options($options);
         }
 
-        return TagsInput::make('audience.roles')
-            ->label(__('infinito-onboarding::onboarding.resource.fields.audience_roles'))
+        return TagsInput::make($name)
             ->suggestions(fn (): array => static::roleSuggestions())
             ->placeholder('admin');
     }

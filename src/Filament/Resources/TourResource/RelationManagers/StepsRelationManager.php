@@ -24,6 +24,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 
 class StepsRelationManager extends RelationManager
 {
@@ -189,6 +190,31 @@ class StepsRelationManager extends RelationManager
         return $data;
     }
 
+    /**
+     * Keeps the `extra` values the form has no field for. The recorded score
+     * and strategy describe the old target, so they go when it changes.
+     *
+     * @param  array<mixed>  $data
+     * @return array<mixed>
+     */
+    protected static function keepHiddenExtra(array $data, TourStep $step): array
+    {
+        $extra = $step->extra ?? [];
+
+        $edited = (clone $step)->fill([
+            'target_type' => $data['target_type'] ?? $step->target_type,
+            'target' => $data['target'] ?? $step->target,
+        ]);
+
+        if ($edited->isDirty(['target_type', 'target'])) {
+            $extra = Arr::except($extra, ['score', 'strategy']);
+        }
+
+        $data['extra'] = [...$extra, ...(is_array($data['extra'] ?? null) ? $data['extra'] : [])];
+
+        return $data;
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -224,7 +250,8 @@ class StepsRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
-                EditAction::make()->mutateDataUsing(fn (array $data): array => static::cleanStepData($data)),
+                EditAction::make()
+                    ->mutateDataUsing(fn (array $data, TourStep $record): array => static::keepHiddenExtra(static::cleanStepData($data), $record)),
                 DeleteAction::make(),
             ])
             ->toolbarActions(TourResource::bulkActions());

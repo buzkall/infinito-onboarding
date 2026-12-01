@@ -232,6 +232,19 @@ describe('audience gate', function (): void {
         expect($this->resolver->resolveFor($this->user, 'admin'))->not->toBeNull();
     });
 
+    it('hides the tour from excluded roles, even when a required role matches', function (array $audience, array $roles, bool $shown): void {
+        Tour::factory()->audience($audience)->create();
+
+        $this->user->update(['roles' => $roles]);
+
+        expect($this->resolver->resolveFor($this->user, 'admin') instanceof Tour)->toBe($shown);
+    })->with([
+        'excluded role' => [['exclude_roles' => ['student']], ['student'], false],
+        'another role' => [['exclude_roles' => ['student']], ['teacher'], true],
+        'no roles' => [['exclude_roles' => ['student']], [], true],
+        'required and excluded' => [['roles' => ['teacher'], 'exclude_roles' => ['student']], ['teacher', 'student'], false],
+    ]);
+
     it('uses hasAnyRole() when the user model provides it', function (): void {
         Tour::factory()->audience(['roles' => ['admin']])->create();
 

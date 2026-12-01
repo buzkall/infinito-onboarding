@@ -198,6 +198,17 @@ class TourDefinition
     }
 
     /**
+     * Hide the tour from users with any of these roles, even when they also
+     * have one of the roles() it targets.
+     *
+     * @param  array<int, string>|string  $roles
+     */
+    public function exceptRoles(array|string $roles): static
+    {
+        return $this->mergeAudience(['exclude_roles' => (array) $roles]);
+    }
+
+    /**
      * @param  array<int, string>|string  $permissions
      */
     public function permissions(array|string $permissions): static

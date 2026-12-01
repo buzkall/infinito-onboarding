@@ -498,7 +498,7 @@ class TourOverlay extends Component
         return Filament::auth()->user();
     }
 
-    protected static function plugin(): ?InfinitoOnboardingPlugin
+    public static function plugin(): ?InfinitoOnboardingPlugin
     {
         $panel = Filament::getCurrentPanel();
 

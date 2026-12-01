@@ -2,6 +2,26 @@
 
 All notable changes to `arzcode/infinito-onboarding` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/). Until 1.0.0, minor releases may contain breaking changes.
 
+## [0.2.0] - 2026-12-01
+
+### Added
+
+- Tours can exclude roles: an *Excluded roles* field in the resource, `audience.exclude_roles` and `->exceptRoles()` on the builder. An excluded role wins over an included one, and segments accept it too.
+- `->pageUrl()` on the plugin sets the URL **Preview** and **Record steps** open, for apps whose tours run on another host than the panel they are managed in. Without it, those links opened the page on the current host.
+- `->recorderLocale()` on the plugin sets the locale record mode shows its interface and edits the steps in, e.g. the author's. It stays the same until the recorder is reopened. Without it, or with a locale missing from the `locales` config, record mode edits the default locale and its interface follows the page. In another locale:
+  - Editing a step leaves its default text alone. A missing translation shows the fallback text, which is only saved as a translation if you change it.
+  - A new step also gets its text in the default locale, until you translate it.
+
+### Changed
+
+- The route pattern field suggests the pages of every panel that registers the plugin, not only the current panel's.
+- `TourResource::roleField()` now takes the field name, as it builds both role fields, and the form sets their labels. If your `TourResource` subclass overrides it, change it to `roleField(string $name)` and use `$name` as the field name: the old signature causes a fatal error.
+
+### Fixed
+
+- Saving in record mode while using a translated locale overwrote the default locale's text with the translation. The recorder now loads and saves the steps in the same locale: the default one, or the one set with `->recorderLocale()`.
+- Editing a step in the resource removed the `extra` values the form has no field for, such as the recorder's `score` and `strategy`. They are now kept, except those two when the step's target changes.
+
 ## [0.1.1] - 2026-11-30
 
 Run `php artisan filament:assets` after upgrading.
@@ -66,6 +86,7 @@ If you installed the package from `main` before this release: its seven migratio
 - With tenant-scoped authoring (the default), authors inside a tenant only manage that tenant's tours, and preview by key ignores other tenants' tours.
 - Analytics events reported by the browser are rate limited per user and tour (`analytics.max_events_per_minute`, default 60).
 
-[Unreleased]: https://github.com/buzkall/infinito-onboarding/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/buzkall/infinito-onboarding/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/buzkall/infinito-onboarding/releases/tag/0.2.0
 [0.1.1]: https://github.com/buzkall/infinito-onboarding/releases/tag/0.1.1
 [0.1.0]: https://github.com/buzkall/infinito-onboarding/releases/tag/0.1.0

@@ -8,6 +8,7 @@ use Arzcode\InfinitoOnboarding\InfinitoOnboardingPlugin;
 use Arzcode\InfinitoOnboarding\InfinitoOnboardingServiceProvider;
 use Arzcode\InfinitoOnboarding\Models\Tour;
 use Arzcode\InfinitoOnboarding\Models\TourStep;
+use Arzcode\InfinitoOnboarding\Support\Locales;
 use Arzcode\InfinitoOnboarding\Support\OnboardingDatabase;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentAsset;
@@ -32,9 +33,16 @@ class TourRecorder extends Component
     #[Locked]
     public ?string $exitUrl = null;
 
+    /**
+     * The plugin's recorderLocale(). Captured on mount: the steps must be
+     * saved in the locale they were loaded in.
+     */
+    #[Locked]
+    public ?string $locale = null;
+
     public function mount(): void
     {
-        $this->authorizeAccess();
+        $this->locale = $this->authorizeAccess()->getRecorderLocale();
 
         $this->exitUrl ??= static::exitUrl(request());
     }
@@ -47,7 +55,7 @@ class TourRecorder extends Component
     /**
      * Replace the tour's steps with the given list (in order). Existing steps
      * keep their ids when the payload references them; everything else is
-     * recreated.
+     * recreated. Their text is saved in the recorder's locale.
      *
      * @param  array<int, array<string, mixed>>  $steps
      * @return array<int, array<string, mixed>> The saved steps as payloads
@@ -78,8 +86,6 @@ class TourRecorder extends Component
 
                 $attributes = [
                     'order' => $order + 1,
-                    'title' => $data['title'],
-                    'body' => $data['body'] ?? null,
                     'placement' => Placement::tryFrom($data['placement'] ?? 'auto') ?? Placement::Auto,
                     'target_type' => $targetType,
                     'target' => $targetType === TargetType::None ? null : ($data['target'] ?? null),
@@ -92,11 +98,11 @@ class TourRecorder extends Component
                     $step = $tour->steps()->whereKey($data['id'])->first();
                 }
 
-                if ($step instanceof TourStep) {
-                    $step->update($attributes);
-                } else {
-                    $step = $tour->steps()->create($attributes);
-                }
+                $step ??= $tour->steps()->make();
+                $step->fill($attributes);
+                $this->fillText($step, 'title', $data['title']);
+                $this->fillText($step, 'body', $data['body'] ?? null);
+                $step->save();
 
                 $keptIds[] = $step->getKey();
             }
@@ -118,7 +124,7 @@ class TourRecorder extends Component
             'tour' => $tour,
             'tourPayload' => TourOverlay::payloadFor($tour)['tour'],
             'steps' => $tour->steps->map(fn (TourStep $step): array => $this->stepPayload($step))->values()->all(),
-            'labels' => static::labels(),
+            'labels' => $this->localisedLabels(),
             'exitUrl' => $this->exitUrl,
             'scriptSrc' => FilamentAsset::getScriptSrc('infinito-onboarding-recorder', InfinitoOnboardingServiceProvider::$assetPackage),
         ]);
@@ -227,7 +233,51 @@ class TourRecorder extends Component
         ];
     }
 
+    protected function contentLocale(): string
+    {
+        return $this->locale ?? Locales::default();
+    }
+
     /**
+     * Unchanged text is left alone: for a missing translation it is another
+     * locale's. A new step also gets it in the default locale, whose title is
+     * required.
+     */
+    protected function fillText(TourStep $step, string $attribute, ?string $value): void
+    {
+        if (! $step->exists) {
+            $step->setTranslation(Locales::default(), $attribute, $value);
+        } elseif ((string) $value === (string) $step->translated($attribute, $this->contentLocale())) {
+            return;
+        }
+
+        $step->setTranslation($this->contentLocale(), $attribute, $value);
+    }
+
+    /**
+     * Only switches the translator: app()->setLocale() would also change the
+     * locale of the rest of the page, such as its dates.
+     *
+     * @return array<string, mixed>
+     */
+    protected function localisedLabels(): array
+    {
+        $translator = app('translator');
+        $pageLocale = $translator->getLocale();
+
+        try {
+            $translator->setLocale($this->locale ?? $pageLocale);
+
+            return static::labels();
+        } finally {
+            $translator->setLocale($pageLocale);
+        }
+    }
+
+    /**
+     * The text in the locale saveSteps() writes it back to, which may not be
+     * the page's, as in the overlay's payload.
+     *
      * @return array<string, mixed>
      */
     protected function stepPayload(TourStep $step): array
@@ -236,13 +286,15 @@ class TourRecorder extends Component
 
         return [
             ...$step->toPayload(),
+            'title' => $step->translated('title', $this->contentLocale()),
+            'body' => $step->translated('body', $this->contentLocale()),
             'score' => $extra['score'] ?? ($step->target_type === TargetType::DataTour ? 'green' : ($step->target_type === TargetType::None ? null : 'amber')),
             'strategy' => $extra['strategy'] ?? null,
             'hint' => null,
         ];
     }
 
-    protected function authorizeAccess(): void
+    protected function authorizeAccess(): InfinitoOnboardingPlugin
     {
         $panel = Filament::getCurrentPanel();
 
@@ -256,5 +308,7 @@ class TourRecorder extends Component
         if (! $plugin->isAuthorized()) {
             throw new HttpException(403, 'You are not allowed to record tours.');
         }
+
+        return $plugin;
     }
 }
